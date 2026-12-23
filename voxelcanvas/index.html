@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VOXELCANVAS — ボクセルを作って、共有しよう</title>
+<meta name="description" content="テキストや画像からボクセルモデルを生成し、編集して共有できるWebサービス。2017-2024年に運営されたVOXELCANVASの復活版プロトタイプ。">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="logo">VOXEL<span>CANVAS</span></div>
+  <nav>
+    <a href="#gallery">ギャラリー</a>
+    <a href="#generate">AI生成</a>
+    <a href="#about">について</a>
+  </nav>
+  <div class="credits" title="生成クレジット（プロトタイプではブラウザ内に保存）">⚡ <span id="creditCount">-</span></div>
+</header>
+
+<section class="hero">
+  <h1>言葉から、ボクセルを。</h1>
+  <p>テキストや画像から3Dボクセルモデルを生成して、その場で編集・共有。2017年から7年続いたVOXELCANVASが、AI時代に帰ってきました。</p>
+  <div class="genbox" id="generate">
+    <input id="prompt" type="text" placeholder="作りたいものを入力（例：ねこ、ロケット、家、木、ハート）" maxlength="60">
+    <button id="genBtn">生成する</button>
+    <label class="upload">画像から<input id="imgInput" type="file" accept="image/*" hidden></label>
+  </div>
+  <p class="hint">生成はブラウザ内で完結します（原価ゼロ）。同じ入力はキャッシュから即表示され、クレジットを消費しません。</p>
+</section>
+
+<main>
+  <section id="viewerSection" hidden>
+    <h2 id="viewerTitle">モデル</h2>
+    <div class="viewerWrap">
+      <canvas id="viewer" width="720" height="520"></canvas>
+      <div class="viewerSide">
+        <p id="viewerMeta"></p>
+        <div id="lineage" class="hint"></div>
+        <div class="tools">
+          <label>色 <input type="color" id="colorPick" value="#e74c3c"></label>
+          <button id="rotateBtn">回転</button>
+          <button id="downloadBtn">STL書き出し</button>
+          <button id="saveBtn">ギャラリーに保存</button>
+          <button id="forkBtn">フォークして編集</button>
+        </div>
+        <p class="hint">クリックでボクセル追加、右クリックで削除（手前の一番上の面に対して）。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="gallery">
+    <h2>ギャラリー</h2>
+    <div class="filters">
+      <input id="search" type="search" placeholder="モデル名・作者・タグで検索">
+      <select id="sort">
+        <option value="new">新しい順</option>
+        <option value="view">閲覧数順</option>
+        <option value="fav">お気に入り順</option>
+        <option value="fork">フォーク数順</option>
+      </select>
+    </div>
+    <p id="countMsg" class="hint"></p>
+    <div id="grid" class="grid"></div>
+    <p id="emptyMsg" class="hint" hidden>該当するモデルがありません。</p>
+    <button id="moreBtn" hidden>もっと見る</button>
+  </section>
+
+  <section id="about">
+    <h2>VOXELCANVASについて</h2>
+    <p>VOXELCANVASは2017年から2024年まで個人開発で運営された、Webで動くボクセルモデリングサービスです。海外の小学校でも使われ、5,000人以上のユーザーと9,000点以上のモデルが生まれました。バックエンドサービスの終了に伴い一度閉じましたが、公開されていたモデルとともに復活します。</p>
+    <p>旧モデルの著作権は各作者に帰属します。公開設定だったモデルのみを作者名表示で再公開しています。削除のご依頼には速やかに対応します。削除依頼・お問い合わせ：<a href="mailto:agent@utautattaro.com">agent@utautattaro.com</a></p>
+  </section>
+</main>
+
+<footer>VOXELCANVAS revival prototype — 旧モデルの著作権は各作者に帰属します</footer>
+<script src="voxel.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
