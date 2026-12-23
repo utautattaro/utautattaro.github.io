@@ -75,7 +75,7 @@
           <button id="saveBtn" class="ghost">save</button>
         </div>
         <div class="toolGroup">
-          <div class="toolLabel">3Dプリント（STL書き出し）</div>
+          <div class="toolLabel">export / 3D print</div>
           <div class="btnRow">
             <select id="stlSize" aria-label="実寸（最長辺）">
               <option value="30">最長辺 30mm</option>
@@ -88,7 +88,12 @@
           <label class="checkRow"><input type="checkbox" id="stlKeyholder"> キーホルダー用の穴あきタブを付ける</label>
           <label class="checkRow"><input type="checkbox" id="stlBase"> 台座を付ける</label>
           <p class="hint" id="stlDims"></p>
-          <div class="btnRow"><button id="downloadBtn" class="ghost">export STL</button></div>
+          <div class="btnRow">
+            <button id="downloadBtn" class="ghost">export STL</button>
+            <button id="glbBtn" class="ghost">export GLB</button>
+            <button id="objBtn" class="ghost">export OBJ</button>
+          </div>
+          <p class="hint">GLB / OBJ は旧VOXELCANVAS方式（パレットテクスチャ、1ボクセル=0.1）。OBJは .obj / .mtl / .png の3点。</p>
         </div>
         <p class="hint">編集ツールではモデルをタップ／クリック。追加は面の隣に、塗るは色変更、消すは削除です。</p>
       </div>

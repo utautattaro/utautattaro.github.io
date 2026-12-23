@@ -1065,4 +1065,105 @@ function modelSizeMm(voxels, sizeMm) {
   return dims.map(d => Math.round(d * unit * 10) / 10);
 }
 
-if (typeof module !== 'undefined') module.exports = { VoxelView, buildMesh, buildChunkMesh, chunkKeyOf, renderVoxels, generateFromText, generateFromImageData, voxelsToSTL, modelSizeMm, hashStr, TEMPLATES };
+// ---- GLB / OBJ export, following the old VOXELCANVAS pipeline ----
+// Old flow (objgltfserver): client built OBJ + MTL + palette PNG, POSTed them
+// to a Node server, obj2gltf converted to binary GLB. Result: single mesh,
+// one material "mat0", palette texture with per-color UVs, 0.1 unit/voxel.
+// Revival does it all in-browser; improvement: hidden faces are removed
+// (old exporter emitted all 24 verts per voxel).
+function paletteGrid(voxels) {
+  const colors = [...new Set(voxels.map(p => p[3].toLowerCase()))];
+  let size = 1; while (size * size < colors.length) size *= 2;
+  const uv = new Map(colors.map((c, i) => [c, [(i % size + 0.5) / size, 1 - (Math.floor(i / size) + 0.5) / size]]));
+  return { colors, size, uv };
+}
+function exposedFaces(voxels) {
+  const set = new Set(voxels.map(p => key3(p[0], p[1], p[2])));
+  const faces = [];
+  for (const [x, y, z, c] of voxels) for (const f of FACES) {
+    if (set.has(key3(x + f.n[0], y + f.n[1], z + f.n[2]))) continue;
+    faces.push({ x, y, z, c: c.toLowerCase(), f });
+  }
+  return faces;
+}
+// OBJ + MTL text (palette PNG is rendered by the caller from paletteGrid).
+function voxelsToOBJ(voxels, name = 'voxel') {
+  const { colors, uv } = paletteGrid(voxels);
+  const faces = exposedFaces(voxels);
+  let obj = `# powerd by VOXELCANVAS\n# https://utautattaro.github.io/voxelcanvas/\n\nmtllib ${name}.mtl\n\n# uvs\n`;
+  for (const c of colors) { const [u, v] = uv.get(c); obj += `vt ${u} ${v}\n`; }
+  obj += '\n# normals\nvn 1 0 0\nvn -1 0 0\nvn 0 1 0\nvn 0 -1 0\nvn 0 0 1\nvn 0 0 -1\n\n# positions\n';
+  const nIdx = { '1,0,0': 1, '-1,0,0': 2, '0,1,0': 3, '0,-1,0': 4, '0,0,1': 5, '0,0,-1': 6 };
+  const cIdx = new Map(colors.map((c, i) => [c, i + 1]));
+  let vi = 1; const faceLines = [];
+  for (const { x, y, z, c, f } of faces) {
+    for (const [cx, cy, cz] of f.c) obj += `v ${x + cx} ${y + cy} ${z + cz}\n`;
+    const t = cIdx.get(c), n = nIdx[f.n.join(',')];
+    faceLines.push(`f ${vi}/${t}/${n} ${vi + 1}/${t}/${n} ${vi + 2}/${t}/${n}`);
+    faceLines.push(`f ${vi}/${t}/${n} ${vi + 2}/${t}/${n} ${vi + 3}/${t}/${n}`);
+    vi += 4;
+  }
+  obj += '\ng mesh\nusemtl mat0\n' + faceLines.join('\n') + '\n';
+  const mtl = `# VOXELCANVAS\n\nnewmtl mat0\nillum 1\nKa 0.000 0.000 0.000\nKd 1.000 1.000 1.000\nKs 0.000 0.000 0.000\nd 1.0\nmap_Kd ${name}.png\n`;
+  return { obj, mtl, colors };
+}
+// Binary GLB (glTF 2.0), single mesh/material, palette texture, 0.1/voxel.
+function voxelsToGLB(voxels, pngBytes) {
+  const { colors, uv } = paletteGrid(voxels);
+  const faces = exposedFaces(voxels);
+  const pos = [], nor = [], tex = [], idx = [];
+  let vi = 0;
+  const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
+  for (const { x, y, z, c, f } of faces) {
+    const [u, v] = uv.get(c);
+    for (const [cx, cy, cz] of f.c) {
+      const p = [(x + cx) * 0.1, (y + cy) * 0.1, (z + cz) * 0.1];
+      pos.push(...p); nor.push(...f.n); tex.push(u, 1 - v);
+      for (let i = 0; i < 3; i++) { if (p[i] < min[i]) min[i] = p[i]; if (p[i] > max[i]) max[i] = p[i]; }
+    }
+    idx.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3); vi += 4;
+  }
+  const posB = new Float32Array(pos), norB = new Float32Array(nor), texB = new Float32Array(tex);
+  const idxB = vi > 65535 ? new Uint32Array(idx) : new Uint16Array(idx);
+  const pad4 = n => (4 - n % 4) % 4;
+  const chunks = [posB, norB, texB, idxB, pngBytes];
+  let offset = 0; const views = chunks.map(c => {
+    const byteLength = c.byteLength !== undefined ? c.byteLength : c.length;
+    const view = { buffer: 0, byteOffset: offset, byteLength };
+    offset += byteLength + pad4(byteLength);
+    return view;
+  });
+  const gltf = {
+    asset: { generator: 'VOXELCANVAS revival', version: '2.0' },
+    scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'mesh', mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3, material: 0, mode: 4 }] }],
+    materials: [{ name: 'mat0', pbrMetallicRoughness: { baseColorTexture: { index: 0 }, baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 1 }, emissiveFactor: [0, 0, 0], alphaMode: 'OPAQUE', doubleSided: false }],
+    textures: [{ sampler: 0, source: 0 }],
+    images: [{ mimeType: 'image/png', bufferView: 4 }],
+    samplers: [{ magFilter: 9728, minFilter: 9728, wrapS: 33071, wrapT: 33071 }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: pos.length / 3, type: 'VEC3', min, max },
+      { bufferView: 1, componentType: 5126, count: nor.length / 3, type: 'VEC3' },
+      { bufferView: 2, componentType: 5126, count: tex.length / 2, type: 'VEC2' },
+      { bufferView: 3, componentType: vi > 65535 ? 5125 : 5123, count: idx.length, type: 'SCALAR' },
+    ],
+    bufferViews: views,
+    buffers: [{ byteLength: offset }],
+  };
+  const json = new TextEncoder().encode(JSON.stringify(gltf));
+  const total = 12 + 8 + json.length + pad4(json.length) + 8 + offset;
+  const buf = new ArrayBuffer(total), dv = new DataView(buf), u8 = new Uint8Array(buf);
+  dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, total, true);
+  dv.setUint32(12, json.length + pad4(json.length), true); dv.setUint32(16, 0x4E4F534A, true);
+  u8.set(json, 20); u8.fill(0x20, 20 + json.length, 20 + json.length + pad4(json.length));
+  let o = 20 + json.length + pad4(json.length);
+  dv.setUint32(o, offset, true); dv.setUint32(o + 4, 0x004E4942, true); o += 8;
+  for (const c of chunks) {
+    const bytes = c instanceof Uint8Array ? c : new Uint8Array(c.buffer, c.byteOffset, c.byteLength);
+    u8.set(bytes, o); o += bytes.length + pad4(bytes.length);
+  }
+  return new Blob([buf], { type: 'model/gltf-binary' });
+}
+
+if (typeof module !== 'undefined') module.exports = { VoxelView, buildMesh, buildChunkMesh, chunkKeyOf, renderVoxels, generateFromText, generateFromImageData, voxelsToSTL, voxelsToOBJ, voxelsToGLB, paletteGrid, modelSizeMm, hashStr, TEMPLATES };

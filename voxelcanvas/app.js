@@ -235,6 +235,33 @@ function updateStlDims() {
   $('#stlDims').textContent = `実寸目安: 幅 ${w}mm × 高さ ${h}mm × 奥行き ${d}mm`;
 }
 $('#stlSize').addEventListener('change', updateStlDims);
+// Palette PNG (old exporter style): power-of-two grid, one texel per color.
+async function palettePNG(voxels) {
+  const { colors, size } = paletteGrid(voxels);
+  const cv = document.createElement('canvas'); cv.width = cv.height = size;
+  const ctx = cv.getContext('2d');
+  colors.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(i % size, Math.floor(i / size), 1, 1); });
+  const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+  return blob;
+}
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+$('#glbBtn').onclick = async () => {
+  if (!current) return;
+  const png = new Uint8Array(await (await palettePNG(current.voxels)).arrayBuffer());
+  download(voxelsToGLB(current.voxels, png), (displayTitle(current) || 'voxel') + '.glb');
+};
+$('#objBtn').onclick = async () => {
+  if (!current) return;
+  const name = (displayTitle(current) || 'voxel').replace(/[^\w-]+/g, '_');
+  const { obj, mtl } = voxelsToOBJ(current.voxels, name);
+  download(new Blob([obj], { type: 'text/plain' }), name + '.obj');
+  download(new Blob([mtl], { type: 'text/plain' }), name + '.mtl');
+  download(await palettePNG(current.voxels), name + '.png');
+};
 $('#downloadBtn').onclick = () => {
   if (!current) return;
   const a = document.createElement('a');
