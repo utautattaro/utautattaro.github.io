@@ -5,33 +5,39 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VOXELCANVAS — ボクセルを作って、共有しよう</title>
 <meta name="description" content="テキストや画像からボクセルモデルを生成し、編集して共有できるWebサービス。2017-2024年に運営されたVOXELCANVASの復活版プロトタイプ。">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpolygon points='50,5 95,28 50,50 5,28' fill='%23ffc266'/%3E%3Cpolygon points='5,28 50,50 50,95 5,72' fill='%23d98a1f'/%3E%3Cpolygon points='95,28 50,50 50,95 95,72' fill='%23ffb340'/%3E%3C/svg%3E">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="VOXELCANVAS">
+<meta property="og:title" content="VOXELCANVAS — ボクセルを作って、共有しよう">
+<meta property="og:description" content="テキストや画像からボクセルモデルを生成し、編集して共有できるWebサービス。">
+<meta property="og:url" content="https://utautattaro.github.io/voxelcanvas/">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/png;base64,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">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <a class="logo" href="#top" aria-label="VOXELCANVAS">
-    <svg class="cube" viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,5 95,28 50,50 5,28" fill="#ffc266"/><polygon points="5,28 50,50 50,95 5,72" fill="#d98a1f"/><polygon points="95,28 50,50 50,95 95,72" fill="#ffb340"/></svg>
-    <span class="wordmark">VOXEL<em>CANVAS</em></span>
-  </a>
+  <a class="logo" href="#top" aria-label="VOXELCANVAS"><img src="data:image/png;base64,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" alt="VOXELCANVAS"></a>
   <nav>
-    <a href="#gallery">ギャラリー</a>
-    <a href="#generate">生成</a>
-    <a href="#about">について</a>
+    <a href="#top">home</a>
+    <a href="#gallery">gallery</a>
+    <a href="#generate">create</a>
+    <a href="#about">about</a>
   </nav>
   <div class="credits" title="生成クレジット（ブラウザ内に保存）">⚡<span id="creditCount">-</span></div>
 </header>
 
 <section class="hero" id="top">
-  <h1>言葉から、ボクセルを。</h1>
-  <p>テキストや画像から3Dボクセルモデルを生成して、その場で編集・共有。2017年から7年続いたVOXELCANVASが、AI時代に帰ってきました。</p>
+  <img class="heroLogo" src="data:image/png;base64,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" alt="VOXELCANVAS">
+  <h1>Asynchronously co-create around the world.</h1>
+  <p class="heroDesc">VOXELCANVAS is a place where you can freely create works of art and co-create asynchronously with others.</p>
+  <p class="heroNote">2017-2024。公開されていたモデルと一緒に、帰ってきました。言葉や画像から作って、フォークして、直せます。</p>
   <div class="genbox" id="generate">
-    <input id="prompt" type="text" placeholder="作りたいもの（例：ねこ、ペンギン、ロケット、城）" maxlength="60">
-    <button id="genBtn" class="primary">生成する</button>
-    <label class="upload">画像から<input id="imgInput" type="file" accept="image/*" hidden></label>
+    <input id="prompt" type="text" placeholder="作りたいもの（例：赤いねこ、帽子のペンギン、大きい城）" maxlength="60">
+    <button id="genBtn" class="primary">create</button>
+    <label class="upload">image<input id="imgInput" type="file" accept="image/*" hidden></label>
   </div>
   <div class="chips" id="promptChips"></div>
-  <p class="hint">生成はブラウザ内で完結します。同じ入力はキャッシュから即表示され、クレジットを消費しません。</p>
+  <p class="hint">Check it out without login! 生成はブラウザ内。同じ言葉はキャッシュから即表示。</p>
 </section>
 
 <main>
@@ -49,24 +55,40 @@
         <p id="viewerMeta" class="metaLine"></p>
         <div id="lineage" class="lineage"></div>
         <div class="toolGroup">
-          <div class="toolLabel">ツール</div>
+          <div class="toolLabel">tools</div>
           <div class="btnRow" id="toolRow">
-            <button data-tool="orbit" class="tool active">回転</button>
-            <button data-tool="add" class="tool">追加</button>
-            <button data-tool="paint" class="tool">塗る</button>
-            <button data-tool="erase" class="tool">消す</button>
+            <button data-tool="orbit" class="tool active">orbit</button>
+            <button data-tool="add" class="tool">add</button>
+            <button data-tool="paint" class="tool">paint</button>
+            <button data-tool="erase" class="tool">erase</button>
           </div>
           <div class="palette" id="palette"></div>
           <div class="btnRow">
-            <button id="undoBtn" class="ghost" disabled>↩ 元に戻す</button>
-            <button id="redoBtn" class="ghost" disabled>↪ やり直す</button>
-            <button id="fitBtn" class="ghost">全体表示</button>
+            <button id="undoBtn" class="ghost" disabled>↩ undo</button>
+            <button id="redoBtn" class="ghost" disabled>↪ redo</button>
+            <button id="fitBtn" class="ghost">fit</button>
           </div>
         </div>
         <div class="btnRow actions">
-          <button id="forkBtn" class="primary">フォークして編集</button>
-          <button id="saveBtn" class="ghost">ギャラリーに保存</button>
-          <button id="downloadBtn" class="ghost">STL書き出し</button>
+          <button id="forkBtn" class="primary">fork and edit</button>
+          <button id="shareBtn" class="ghost">share link</button>
+          <button id="saveBtn" class="ghost">save</button>
+        </div>
+        <div class="toolGroup">
+          <div class="toolLabel">3Dプリント（STL書き出し）</div>
+          <div class="btnRow">
+            <select id="stlSize" aria-label="実寸（最長辺）">
+              <option value="30">最長辺 30mm</option>
+              <option value="40" selected>最長辺 40mm</option>
+              <option value="60">最長辺 60mm</option>
+              <option value="80">最長辺 80mm</option>
+              <option value="120">最長辺 120mm</option>
+            </select>
+          </div>
+          <label class="checkRow"><input type="checkbox" id="stlKeyholder"> キーホルダー用の穴あきタブを付ける</label>
+          <label class="checkRow"><input type="checkbox" id="stlBase"> 台座を付ける</label>
+          <p class="hint" id="stlDims"></p>
+          <div class="btnRow"><button id="downloadBtn" class="ghost">export STL</button></div>
         </div>
         <p class="hint">編集ツールではモデルをタップ／クリック。追加は面の隣に、塗るは色変更、消すは削除です。</p>
       </div>
@@ -74,30 +96,32 @@
   </section>
 
   <section id="gallery">
-    <h2>ギャラリー</h2>
+    <h2 id="galleryTitle">Weekly Ranking</h2>
     <div class="filters">
-      <input id="search" type="search" placeholder="モデル名・作者・タグで検索">
+      <input id="search" type="search" placeholder="tag / name / author">
       <select id="sort" aria-label="並び替え">
-        <option value="new">新しい順</option>
-        <option value="view">閲覧数順</option>
-        <option value="fav">お気に入り順</option>
-        <option value="fork">フォーク数順</option>
+        <option value="rank">Weekly Ranking</option>
+        <option value="new">Recently</option>
+        <option value="view">view</option>
+        <option value="fav">like</option>
+        <option value="fork">fork</option>
       </select>
     </div>
+    <div class="chips tagChips" id="tagChips"></div>
     <p id="countMsg" class="hint"></p>
-    <div id="grid" class="grid"></div>
-    <p id="emptyMsg" class="hint" hidden>該当するモデルがありません。</p>
-    <button id="moreBtn" class="ghost" hidden>もっと見る</button>
+    <div id="grid" class="grid"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+    <div id="emptyMsg" class="emptyState" hidden><p>voxel is not found.</p><p class="hint">try another tag, or create one above.</p></div>
+    <button id="moreBtn" class="ghost" hidden>show more...</button>
   </section>
 
   <section id="about">
-    <h2>VOXELCANVASについて</h2>
+    <h2>about</h2>
     <p>VOXELCANVASは2017年から2024年まで個人開発で運営された、Webで動くボクセルモデリングサービスです。海外の小学校でも使われ、5,000人以上のユーザーと9,000点以上のモデルが生まれました。バックエンドサービスの終了に伴い一度閉じましたが、公開されていたモデルとともに復活します。</p>
     <p>旧モデルの著作権は各作者に帰属します。公開設定だったモデルのみを作者名表示で再公開しています。削除のご依頼には速やかに対応します。削除依頼・お問い合わせ：<a href="mailto:agent@utautattaro.com">agent@utautattaro.com</a></p>
   </section>
 </main>
 
-<footer>VOXELCANVAS revival prototype — 旧モデルの著作権は各作者に帰属します</footer>
+<footer><span>VOXELCANVAS</span><span>Term / Privacy / Manage</span><span>旧モデルの著作権は各作者に帰属します</span></footer>
 <script src="voxel.js"></script>
 <script src="app.js"></script>
 </body>

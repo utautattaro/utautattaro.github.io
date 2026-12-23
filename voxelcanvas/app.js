@@ -7,6 +7,7 @@ let tool = 'orbit';
 let paintColor = '#e74c3c';
 let undoStack = [], redoStack = [];
 let dirty = false;
+let activeTag = null;
 
 // ---- Credits ----
 const DAILY_FREE = 10;
@@ -47,7 +48,10 @@ async function loadModels() {
   const data = await res.json();
   const mine = JSON.parse(localStorage.getItem('vc-my-models') || '[]');
   models = [...mine, ...data.models.filter(m => m.voxelCount > 0)];
+  buildTagChips();
   renderGallery();
+  const shared = await decodeShareHash();
+  if (shared) { openViewer(shared); return; }
   const params = new URLSearchParams(location.search);
   if (params.get('q')) { $('#prompt').value = params.get('q'); $('#genBtn').click(); }
   else if (params.get('model')) {
@@ -77,12 +81,17 @@ function searchScore(m, tokens) {
 }
 
 function renderGallery() {
+  const sort0 = $('#sort').value;
+  $('#galleryTitle').textContent = sort0 === 'rank' ? 'Weekly Ranking' : sort0 === 'new' ? 'Recently' : 'Pickup';
   const q = $('#search').value.trim().toLowerCase();
   const tokens = q ? q.split(/\s+/) : [];
   const sort = $('#sort').value;
   let list = models.map(m => ({ m, s: tokens.length ? searchScore(m, tokens) : 0 }))
-    .filter(x => x.s >= 0);
-  const bySort = (a, b) => sort === 'view' ? b.m.view - a.m.view
+    .filter(x => x.s >= 0)
+    .filter(x => !activeTag || (x.m.tags || []).some(t => t.trim().toLowerCase() === activeTag));
+  const rankScore = m => (m.view || 0) + (m.favorite || 0) * 10 + (m.fork || 0) * 20;
+  const bySort = (a, b) => sort === 'rank' ? rankScore(b.m) - rankScore(a.m)
+    : sort === 'view' ? b.m.view - a.m.view
     : sort === 'fav' ? b.m.favorite - a.m.favorite
     : sort === 'fork' ? (b.m.fork || 0) - (a.m.fork || 0)
     : (b.m.createdAt || '').localeCompare(a.m.createdAt || '');
@@ -91,9 +100,12 @@ function renderGallery() {
   const grid = $('#grid');
   grid.innerHTML = '';
   $('#emptyMsg').hidden = list.length > 0;
-  $('#countMsg').textContent = q ? `「${$('#search').value.trim()}」の検索結果 ${list.length} 件` : `${list.length} 件のモデル`;
+  $('#countMsg').textContent = (activeTag ? `タグ「${activeTag}」・` : '') +
+    (q ? `「${$('#search').value.trim()}」の検索結果 ${list.length} 件` : `${list.length} 件のモデル`);
   $('#moreBtn').hidden = list.length <= shown;
+  let rankPos = 0;
   for (const m of list.slice(0, shown)) {
+    rankPos++;
     const card = document.createElement('button');
     card.className = 'card';
     const thumbBox = document.createElement('div');
@@ -119,9 +131,15 @@ function renderGallery() {
     const origNote = title !== m.name && m.name && m.name !== 'voxelover' ? `（${m.name}）` : '';
     meta.innerHTML = `<div class="name"></div><div class="sub"></div><div class="stats"></div>`;
     meta.querySelector('.name').textContent = title;
-    meta.querySelector('.sub').textContent = `by ${authorLabel(m)}${origNote}`;
+    meta.querySelector('.sub').textContent = `created by ${authorLabel(m)}${origNote}`;
     meta.querySelector('.stats').textContent =
-      `閲覧 ${m.view || 0} ・ お気に入り ${m.favorite || 0} ・ フォーク ${m.fork || 0}`;
+      '' +
+      `view ${m.view || 0} / like ${m.favorite || 0} / fork ${m.fork || 0}`;
+    if (sort === 'rank' && !q && !activeTag && rankPos <= 10) {
+      const badge = document.createElement('span');
+      badge.className = 'rankBadge'; badge.textContent = rankPos;
+      card.append(badge);
+    }
     card.append(thumbBox, meta);
     card.onclick = () => openViewer(structuredClone(m));
     grid.append(card);
@@ -153,12 +171,14 @@ async function openViewer(model) {
   updateUndoBtns();
   $('#viewerSection').hidden = false;
   $('#viewerTitle').textContent = displayTitle(model);
-  $('#viewerMeta').textContent = `by ${authorLabel(model)} ・ 読み込み中…`;
+  $('#viewerMeta').textContent = `created by ${authorLabel(model)} ・ loading...`;
   $('#viewerSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
   await ensureVoxels(model);
   if (current !== model) return;
   updateMeta();
   renderLineage(model);
+  updatePermalink(model);
+  updateStlDims();
   if (!view) view = new VoxelView($('#viewer'));
   view.setVoxels(model.voxels);
 }
@@ -166,11 +186,11 @@ function updateMeta() {
   const m = current;
   const orig = displayTitle(m) !== m.name && m.name ? ` ・ 元の名前: ${m.name}` : '';
   $('#viewerMeta').innerHTML =
-    `by ${escapeHtml(authorLabel(m))}${escapeHtml(orig)}<br>` +
-    `<span class="stat">${m.voxels.length.toLocaleString()} ボクセル</span> ・ ` +
-    `<span class="stat">閲覧 ${m.view || 0}</span> ・ ` +
-    `<span class="stat">お気に入り ${m.favorite || 0}</span> ・ ` +
-    `<span class="stat">フォーク ${m.fork || 0}</span>` +
+    `created by ${escapeHtml(authorLabel(m))}${escapeHtml(orig)}<br>` +
+    `<span class="stat">${m.voxels.length.toLocaleString()} voxels</span> / ` +
+    `<span class="stat">view ${m.view || 0}</span> / ` +
+    `<span class="stat">like ${m.favorite || 0}</span> / ` +
+    `<span class="stat">fork ${m.fork || 0}</span>` +
     (dirty ? ' ・ <span class="stat">未保存の編集あり</span>' : '');
 }
 function escapeHtml(s) {
@@ -189,14 +209,14 @@ function renderLineage(model) {
   const parts = [];
   if (model.originalOf && model.originalOf !== model.forkOf) parts.push(lineageLink(model.originalOf, 'Original'));
   if (model.forkOf) parts.push(lineageLink(model.forkOf, 'Ancestor'));
-  else if (model.ancestorPrivate) { const sp = document.createElement('span'); sp.textContent = 'Ancestor: 非公開の祖先'; parts.push(sp); }
+  else if (model.ancestorPrivate) { const sp = document.createElement('span'); sp.textContent = 'Ancestor: private'; parts.push(sp); }
   for (const cid of (model.children || [])) parts.push(lineageLink(cid, 'Derivation'));
   const nodes = parts.filter(Boolean);
   nodes.forEach((node, i) => { if (i) el.append(document.createElement('br')); el.append(node); });
-  if (!nodes.length) el.textContent = '系譜: なし（オリジナル）';
+  if (!nodes.length) el.textContent = 'Original: none';
 }
 
-$('#closeViewer').onclick = () => { $('#viewerSection').hidden = true; current = null; };
+$('#closeViewer').onclick = () => { $('#viewerSection').hidden = true; current = null; history.replaceState(null, '', location.pathname); document.title = 'VOXELCANVAS — ボクセルを作って、共有しよう'; };
 $('#fitBtn').onclick = () => { if (view) { view.fit(); view.draw(); } };
 $('#forkBtn').onclick = () => {
   if (!current || !current.voxels) return;
@@ -208,10 +228,21 @@ $('#forkBtn').onclick = () => {
     createdAt: new Date().toISOString() };
   openViewer(fork);
 };
+function updateStlDims() {
+  if (!current || !current.voxels) return;
+  const sizeMm = parseInt($('#stlSize').value, 10);
+  const [w, h, d] = modelSizeMm(current.voxels, sizeMm);
+  $('#stlDims').textContent = `実寸目安: 幅 ${w}mm × 高さ ${h}mm × 奥行き ${d}mm`;
+}
+$('#stlSize').addEventListener('change', updateStlDims);
 $('#downloadBtn').onclick = () => {
   if (!current) return;
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(voxelsToSTL(current.voxels));
+  a.href = URL.createObjectURL(voxelsToSTL(current.voxels, {
+    sizeMm: parseInt($('#stlSize').value, 10),
+    keyholder: $('#stlKeyholder').checked,
+    base: $('#stlBase').checked,
+  }));
   a.download = (displayTitle(current) || 'voxel') + '.stl';
   a.click();
 };
@@ -230,6 +261,80 @@ $('#saveBtn').onclick = () => {
   loadModels();
   alert('ギャラリーに保存しました（このブラウザ内）');
 };
+
+
+// ---- Tag filter chips (top tags from the gallery) ----
+function buildTagChips() {
+  const counts = new Map();
+  for (const m of models) for (const t of (m.tags || [])) {
+    const k = t.trim().toLowerCase();
+    if (k && k.length <= 24) counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14);
+  const box = $('#tagChips'); box.innerHTML = '';
+  const all = document.createElement('button');
+  all.textContent = 'すべて'; all.classList.toggle('active', !activeTag);
+  all.onclick = () => { activeTag = null; shown = PAGE; buildTagChips(); renderGallery(); };
+  box.append(all);
+  for (const [tag, n] of top) {
+    const b = document.createElement('button');
+    b.textContent = `${tag} (${n})`;
+    b.classList.toggle('active', activeTag === tag);
+    b.onclick = () => { activeTag = activeTag === tag ? null : tag; shown = PAGE; buildTagChips(); renderGallery(); };
+    box.append(b);
+  }
+}
+
+// ---- Share URL: model encoded into the URL hash (no server) ----
+// Format: #m=<base64url(gzip(JSON {n,a,f,o,v:[[x,y,z,colorIndex]...],c:[colors]}))>
+// f/o carry fork lineage (forkOf / originalOf legacy ids) across sharing.
+async function encodeShare(model) {
+  const colors = [...new Set(model.voxels.map(p => p[3]))];
+  const ci = new Map(colors.map((c, i) => [c, i]));
+  const payload = { n: displayTitle(model), a: authorLabel(model),
+    f: model.forkOf || null, o: model.originalOf || null,
+    c: colors, v: model.voxels.map(p => [p[0], p[1], p[2], ci.get(p[3])]) };
+  const raw = new TextEncoder().encode(JSON.stringify(payload));
+  let bytes = raw, gz = 0;
+  if (typeof CompressionStream !== 'undefined') {
+    const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'));
+    bytes = new Uint8Array(await new Response(stream).arrayBuffer()); gz = 1;
+  }
+  let bin = ''; bytes.forEach(b => bin += String.fromCharCode(b));
+  return '#m=' + gz + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function decodeShareHash() {
+  const m = location.hash.match(/^#m=([01])([A-Za-z0-9_-]+)$/);
+  if (!m) return null;
+  try {
+    const bin = atob(m[2].replace(/-/g, '+').replace(/_/g, '/'));
+    let bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+    if (m[1] === '1') {
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+    const p = JSON.parse(new TextDecoder().decode(bytes));
+    return { id: 'shared-' + Date.now(), name: p.n || '共有モデル', author: p.a || 'you',
+      tags: ['shared'], view: 0, favorite: 0, fork: 0,
+      forkOf: p.f || null, originalOf: p.o || null, children: [], source: 'shared',
+      voxels: p.v.map(q => [q[0], q[1], q[2], p.c[q[3]]]) };
+  } catch (e) { return null; }
+}
+$('#shareBtn').onclick = async () => {
+  if (!current || !current.voxels) return;
+  const hash = await encodeShare(current);
+  const url = location.origin + location.pathname + hash;
+  history.replaceState(null, '', hash);
+  try { await navigator.clipboard.writeText(url); alert('共有リンクをコピーしました。開いた人はこのモデルをフォークして編集できます。'); }
+  catch (e) { prompt('共有リンクをコピーしてください', url); }
+};
+function updatePermalink(model) {
+  if (model.id && String(model.id).startsWith('legacy-'))
+    history.replaceState(null, '', '?model=' + encodeURIComponent(model.id));
+  document.title = `${displayTitle(model)} — VOXELCANVAS`;
+  const og = document.querySelector('meta[property="og:title"]');
+  if (og) og.content = `${displayTitle(model)} by ${authorLabel(model)} — VOXELCANVAS`;
+}
 
 // ---- Editor: tools, palette, undo/redo, touch ----
 const PALETTE_COLORS = ['#e74c3c', '#f39c12', '#f1c40f', '#27ae60', '#1abc9c', '#3498db',
@@ -272,8 +377,10 @@ function applyEdit(op, record = true) {
   if (op.type === 'paint' && i >= 0) { op.prev = v[i][3]; v[i][3] = op.color; }
   if (record) { undoStack.push(op); redoStack = []; }
   dirty = true;
-  updateUndoBtns(); updateMeta();
-  view.setVoxels(v, true);
+  updateUndoBtns(); updateMeta(); updateStlDims();
+  // Chunk-dirty remesh only (voxengine style), not a full rebuild.
+  if (op.type === 'remove') view.updateVoxel(op.pos, null);
+  else view.updateVoxel(op.pos, op.color);
 }
 function invert(op) {
   if (op.type === 'add') return { type: 'remove', pos: op.pos };
@@ -390,7 +497,7 @@ $('#genBtn').onclick = () => {
     view: 0, favorite: 0, fork: 0, voxels: structuredClone(r.voxels) });
 };
 $('#prompt').addEventListener('keydown', e => { if (e.key === 'Enter') $('#genBtn').click(); });
-for (const word of ['ねこ', 'ペンギン', 'ロケット', '城', 'うさぎ', '雪だるま', '飛行機', '花']) {
+for (const word of ['ねこ', '赤いねこ', '帽子のペンギン', 'ロケット', '大きい城', 'くま', 'ドラゴン', '虹色のうさぎ', '雪だるま', '飛行機']) {
   const b = document.createElement('button');
   b.textContent = word;
   b.onclick = () => { $('#prompt').value = word; $('#genBtn').click(); };

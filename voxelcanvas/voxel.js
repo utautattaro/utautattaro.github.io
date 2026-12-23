@@ -69,6 +69,36 @@ function buildMesh(voxels) {
   };
 }
 
+// ---- Chunked meshing (voxengine ve3 style): 20^3 chunks, dirty remesh only ----
+const chunkKeyOf = (x, y, z) => Math.floor(x / CHUNK) + ',' + Math.floor(y / CHUNK) + ',' + Math.floor(z / CHUNK);
+
+// Build exposed-face mesh for the voxels of ONE chunk. `map` is the global
+// key->color map so faces on chunk boundaries check the neighbouring chunk.
+function buildChunkMesh(map, chunkVoxels, center) {
+  const pos = [], col = [], idx = [], edgeSet = new Set(), edgePos = [];
+  let vi = 0;
+  for (const [x, y, z, c] of chunkVoxels) {
+    const [r, g, b] = hexRGB(c);
+    for (const f of FACES) {
+      if (map.has(key3(x + f.n[0], y + f.n[1], z + f.n[2]))) continue;
+      const sh = FACE_SHADE[f.s];
+      const cr = Math.min(1, r * sh), cg = Math.min(1, g * sh), cb = Math.min(1, b * sh);
+      const corners = f.c.map(([cx, cy, cz]) => [x + cx - center[0], y + cy - center[1], z + cz - center[2]]);
+      for (const q of corners) { pos.push(q[0], q[1], q[2]); col.push(cr, cg, cb); }
+      idx.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
+      vi += 4;
+      for (let e = 0; e < 4; e++) {
+        const a = corners[e], d = corners[(e + 1) % 4];
+        const ka = a.map(v => Math.round(v * 2)).join(','), kd = d.map(v => Math.round(v * 2)).join(',');
+        const k = ka < kd ? ka + '|' + kd : kd + '|' + ka;
+        if (!edgeSet.has(k)) { edgeSet.add(k); edgePos.push(a[0], a[1], a[2], d[0], d[1], d[2]); }
+      }
+    }
+  }
+  return { pos: new Float32Array(pos), col: new Float32Array(col),
+           idx: new Uint32Array(idx), edgePos: new Float32Array(edgePos) };
+}
+
 // ---- WebGL viewer: orbit + zoom, auto-fit, grid floor, DDA picking ----
 const VS = `
 attribute vec3 aPos; attribute vec3 aCol;
@@ -103,6 +133,7 @@ class VoxelView {
     this.yaw = -0.7; this.pitch = 0.55; this.dist = 30; this.radius = 10;
     this.panX = 0; this.panY = 0;
     this.mesh = null; this.voxels = []; this.center = [0, 0, 0];
+    this.map = new Map(); this.chunks = new Map(); this.bounds = null; this.lastRemeshChunks = 0;
     if (!this.gl) return;
     const gl = this.gl;
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
@@ -121,33 +152,108 @@ class VoxelView {
   setVoxels(voxels, keepView = false) {
     this.voxels = voxels;
     const gl = this.gl;
-    if (!gl || !voxels.length) { this.mesh = null; this.draw(); return; }
-    const m = buildMesh(voxels);
-    this.mesh = m; this.center = m.center; this.radius = m.radius;
+    this.map = new Map(voxels.map(p => [key3(p[0], p[1], p[2]), p[3]]));
+    if (!gl || !voxels.length) { this.mesh = null; this.chunks.clear(); this.draw(); return; }
+    let min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
+    for (const [x, y, z] of voxels) for (let i = 0; i < 3; i++) {
+      const v = [x, y, z][i]; if (v < min[i]) min[i] = v; if (v > max[i]) max[i] = v;
+    }
+    this.bounds = { min, max };
+    this.center = [(min[0] + max[0] + 1) / 2, (min[1] + max[1] + 1) / 2, (min[2] + max[2] + 1) / 2];
+    this.radius = Math.max(1, Math.hypot(max[0] - min[0] + 1, max[1] - min[1] + 1, max[2] - min[2] + 1) / 2);
+    this.mesh = { min, max, center: this.center, radius: this.radius };
+    for (const ch of this.chunks.values()) this._freeChunk(ch);
+    this.chunks.clear();
+    const byChunk = new Map();
+    for (const p of voxels) {
+      const ck = chunkKeyOf(p[0], p[1], p[2]);
+      if (!byChunk.has(ck)) byChunk.set(ck, []);
+      byChunk.get(ck).push(p);
+    }
+    for (const [ck, list] of byChunk) this.chunks.set(ck, { list, bufs: null, counts: null, dirty: true });
+    this._remeshDirty();
+    this._buildGrid();
+    if (!keepView) this.fit();
+    this.draw();
+  }
+  _freeChunk(ch) {
+    if (!ch.bufs || !this.gl) return;
+    for (const b of Object.values(ch.bufs)) this.gl.deleteBuffer(b);
+    ch.bufs = null;
+  }
+  _remeshDirty() {
+    const gl = this.gl; let n = 0;
     const buf = (data, target) => {
       const b = gl.createBuffer();
       gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW);
       return b;
     };
-    if (this.bufs) for (const b of Object.values(this.bufs)) gl.deleteBuffer(b);
-    // Ground grid at model base.
-    const gy = m.min[1] - m.center[1] - 0.01;
-    const ext = Math.max(m.max[0] - m.min[0], m.max[2] - m.min[2]) / 2 + 3;
+    for (const ch of this.chunks.values()) {
+      if (!ch.dirty) continue;
+      n++;
+      this._freeChunk(ch);
+      if (!ch.list.length) { ch.counts = { idx: 0, edge: 0 }; ch.dirty = false; continue; }
+      const m = buildChunkMesh(this.map, ch.list, this.center);
+      ch.bufs = { pos: buf(m.pos, gl.ARRAY_BUFFER), col: buf(m.col, gl.ARRAY_BUFFER),
+                  idx: buf(m.idx, gl.ELEMENT_ARRAY_BUFFER), edge: buf(m.edgePos, gl.ARRAY_BUFFER) };
+      ch.counts = { idx: m.idx.length, edge: m.edgePos.length / 3 };
+      ch.dirty = false;
+    }
+    this.lastRemeshChunks = n;
+  }
+  // Single-voxel edit: update map + mark only the touched chunk (and the
+  // neighbour chunk when on a boundary) dirty, then remesh just those.
+  // Returns how many chunks were remeshed.
+  updateVoxel(pos, color) {
+    const [x, y, z] = pos, k = key3(x, y, z);
+    if (color === null) this.map.delete(k); else this.map.set(k, color);
+    const touched = new Set([chunkKeyOf(x, y, z)]);
+    const local = [x, y, z].map(v => ((v % CHUNK) + CHUNK) % CHUNK);
+    for (let i = 0; i < 3; i++) {
+      if (local[i] === 0) { const q = [x, y, z]; q[i]--; touched.add(chunkKeyOf(...q)); }
+      if (local[i] === CHUNK - 1) { const q = [x, y, z]; q[i]++; touched.add(chunkKeyOf(...q)); }
+    }
+    for (const ck of touched) {
+      let ch = this.chunks.get(ck);
+      if (!ch) { ch = { list: [], bufs: null, counts: null, dirty: true }; this.chunks.set(ck, ch); }
+      ch.dirty = true;
+    }
+    // Refresh voxel lists of touched chunks from the map entries they own.
+    for (const ck of touched) {
+      const ch = this.chunks.get(ck);
+      ch.list = ch.list.filter(p => !(p[0] === x && p[1] === y && p[2] === z));
+      if (color !== null && ck === chunkKeyOf(x, y, z)) ch.list.push([x, y, z, color]);
+      else if (color !== null) {
+        // neighbour chunk: its list may contain stale color for boundary voxel? No,
+        // the voxel belongs to exactly one chunk; neighbours only need remesh.
+      }
+      // paint: update color in owning chunk list
+      if (color !== null && ck === chunkKeyOf(x, y, z)) {
+        const e = ch.list.find(p => p[0] === x && p[1] === y && p[2] === z);
+        if (e) e[3] = color;
+      }
+    }
+    if (this.gl) { this._remeshDirty(); this.draw(); }
+    return this.lastRemeshChunks;
+  }
+  _buildGrid() {
+    const gl = this.gl, { min, max } = this.bounds;
+    const buf = (data, target) => {
+      const b = gl.createBuffer();
+      gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW);
+      return b;
+    };
+    const gy = min[1] - this.center[1] - 0.01;
+    const ext = Math.max(max[0] - min[0], max[2] - min[2]) / 2 + 3;
     const grid = [], gridCol = [];
     for (let i = -Math.ceil(ext); i <= Math.ceil(ext); i++) {
       grid.push(i, gy, -ext, i, gy, ext, -ext, gy, i, ext, gy, i);
-      for (let k = 0; k < 4; k++) gridCol.push(0.32, 0.38, 0.5);
+      for (let k2 = 0; k2 < 4; k2++) gridCol.push(0.72, 0.72, 0.74);
     }
-    this.bufs = {
-      pos: buf(m.pos, gl.ARRAY_BUFFER), col: buf(m.col, gl.ARRAY_BUFFER),
-      idx: buf(m.idx, gl.ELEMENT_ARRAY_BUFFER),
-      edge: buf(m.edgePos, gl.ARRAY_BUFFER),
-      grid: buf(new Float32Array(grid), gl.ARRAY_BUFFER),
-      gridCol: buf(new Float32Array(gridCol), gl.ARRAY_BUFFER),
-    };
+    if (this.gridBufs) for (const b of Object.values(this.gridBufs)) gl.deleteBuffer(b);
+    this.gridBufs = { grid: buf(new Float32Array(grid), gl.ARRAY_BUFFER),
+                      gridCol: buf(new Float32Array(gridCol), gl.ARRAY_BUFFER) };
     this.gridCount = grid.length / 3;
-    if (!keepView) this.fit();
-    this.draw();
   }
   fit() {
     const asp = this.canvas.width / Math.max(1, this.canvas.height);
@@ -179,22 +285,28 @@ class VoxelView {
     // Grid floor (faint).
     gl.uniform1f(this.uAlpha, 0.35);
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    bind(this.bufs.grid, this.aPos, 3); bind(this.bufs.gridCol, this.aCol, 3);
+    bind(this.gridBufs.grid, this.aPos, 3); bind(this.gridBufs.gridCol, this.aCol, 3);
     gl.drawArrays(gl.LINES, 0, this.gridCount);
     gl.disable(gl.BLEND);
-    // Voxel faces.
+    // Voxel faces, chunk by chunk.
     gl.uniform1f(this.uAlpha, 1);
-    bind(this.bufs.pos, this.aPos, 3); bind(this.bufs.col, this.aCol, 3);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.bufs.idx);
-    gl.drawElements(gl.TRIANGLES, this.mesh.idx.length, gl.UNSIGNED_INT, 0);
+    for (const ch of this.chunks.values()) {
+      if (!ch.bufs || !ch.counts.idx) continue;
+      bind(ch.bufs.pos, this.aPos, 3); bind(ch.bufs.col, this.aCol, 3);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ch.bufs.idx);
+      gl.drawElements(gl.TRIANGLES, ch.counts.idx, gl.UNSIGNED_INT, 0);
+    }
     // Edge lines: constant dark color via aCol trick (disable attrib, set value).
     gl.disableVertexAttribArray(this.aCol);
     gl.vertexAttrib3f(this.aCol, 0.05, 0.06, 0.09);
     gl.uniform1f(this.uAlpha, 0.4);
     gl.enable(gl.BLEND);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
-    bind(this.bufs.edge, this.aPos, 3);
-    gl.drawArrays(gl.LINES, 0, this.mesh.edgePos.length / 3);
+    for (const ch of this.chunks.values()) {
+      if (!ch.bufs || !ch.counts.edge) continue;
+      bind(ch.bufs.edge, this.aPos, 3);
+      gl.drawArrays(gl.LINES, 0, ch.counts.edge);
+    }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.disable(gl.BLEND);
     gl.enableVertexAttribArray(this.aCol);
@@ -225,7 +337,7 @@ class VoxelView {
   // DDA voxel raycast. Returns { voxel:[x,y,z], normal:[nx,ny,nz] } or null.
   pick(px, py) {
     if (!this.voxels.length) return null;
-    const set = new Set(this.voxels.map(p => key3(p[0], p[1], p[2])));
+    const set = this.map;
     const { o, d } = this.rayAt(px, py);
     let [x, y, z] = [Math.floor(o[0]), Math.floor(o[1]), Math.floor(o[2])];
     const step = d.map(v => v > 0 ? 1 : -1);
@@ -580,29 +692,295 @@ const TEMPLATES = [
   } },
 ];
 
-function generateFromText(prompt) {
-  const seed = hashStr(prompt.trim().toLowerCase());
-  const rand = rng(seed);
-  const palette = PALETTES[seed % PALETTES.length];
-  const lower = prompt.toLowerCase();
-  const tpl = TEMPLATES.find(t => t.keys.some(k => lower.includes(k)));
-  let v;
-  if (tpl) {
-    v = tpl.build(palette);
-  } else {
-    // Abstract sculpture: seeded stacked forms.
-    v = [];
-    const layers = 5 + Math.floor(rand() * 4);
-    for (let y = 0; y < layers; y++) {
-      const r = Math.max(0, 3 - Math.floor(y / 2) + (rand() > 0.7 ? 1 : 0));
-      const c = palette[y % palette.length];
+// ---- Extra templates (phase 2): more animals / objects, same layer style ----
+const EXTRA_TEMPLATES = [
+  { keys: ['くま', '熊', 'bear'], build: p => {
+    const front = ['AA......AA','AAAAAAAAAA','AAAAAAAAAA','AKAAAAAAKA','AAAWWWWAAA','AAAWKKWAAA','AAAAAAAAAA','.AAAAAAAA.','AAAAAAAAAA','AA......AA'];
+    const back = front.map(r => r.replace(/[KW]/g, 'A'));
+    return fromLayers([back, back, front], ['#8d6e63', p[1], p[2], p[3]]);
+  } },
+  { keys: ['パンダ', 'ぱんだ', 'panda'], build: p => {
+    const front = ['KK......KK','WWWWWWWWWW','WKKWWWWKKW','WKWKWWKWKW','WWWWKKWWWW','WWWWWWWWWW','.WWWWWWWW.','KKWWWWWWKK','KK......KK'];
+    const back = front.map(r => r.replace(/K/g, 'W'));
+    return fromLayers([back, back, front], p);
+  } },
+  { keys: ['ぶた', '豚', 'pig'], build: p => {
+    const front = ['AA......AA','AAAAAAAAAA','AKAAAAAAKA','AAAAPPPPAA','AAAAPKPKAA','AAAAPPPPAA','.AAAAAAAA.','AAAAAAAAAA','AA......AA'];
+    const back = front.map(r => r.replace(/[KP]/g, 'A'));
+    return fromLayers([back, back, front], ['#ff9fb6', p[1], p[2], p[3]]);
+  } },
+  { keys: ['きりん', 'キリン', 'giraffe'], build: p => {
+    const v = [];
+    const front = ['N..N','YAAY','.AA.','AKKA','AAAA','.AA.','.AA.','NAAA','AAAA','AAAA','AAAA','A..A','A..A'];
+    const back = front.map(r => r.replace(/[KN]/g, 'A'));
+    v.push(...fromLayers([back, front], ['#f1c40f', p[1], p[2], p[3]]));
+    v.push([-3, 1, 0, '#f1c40f'], [-3, 2, 0, '#f1c40f'], [-4, 3, 0, '#8d6e63']);
+    return v;
+  } },
+  { keys: ['ぞう', '象', 'elephant'], build: p => {
+    const front = ['.AAAAAAAA.','AAAAAAAAAA','AKAAAAAAKA','AAAAGGGGAA','AAAAG..GAA','AAAAG..GAA','AAAAGG..AA','.AAAAAAAA.','AA......AA'];
+    const back = front.map(r => r.replace(/[KG]/g, 'A'));
+    return fromLayers([back, back, front], ['#95a5a6', p[1], p[2], p[3]]);
+  } },
+  { keys: ['ひよこ', 'chick'], build: p => {
+    const front = ['...AA...','..AAAA..','.AKAAKA.','.AAOOAA.','AAAAAAAA','AAAAAAAA','.AAAAAA.','..O..O..'];
+    const back = front.map(r => r.replace(/[KO]/g, 'A'));
+    return fromLayers([back, back, front], ['#f1c40f', p[1], p[2], p[3]]);
+  } },
+  { keys: ['かめ', '亀', 'turtle'], build: p => {
+    const v = [];
+    for (let x = -4; x <= 4; x++) for (let z = -3; z <= 3; z++) {
+      const d = (x * x) / 16 + (z * z) / 9;
+      if (d <= 1) { v.push([x, 0, z, '#27ae60']); if (d <= 0.55) v.push([x, 1, z, '#145a32']); }
+    }
+    v.push([5, 0, 0, '#7ed957'], [5, 1, 0, '#7ed957'], [6, 1, 0, '#7ed957']);
+    v.push([-4, -1, 3, '#7ed957'], [4, -1, 3, '#7ed957'], [-4, -1, -3, '#7ed957'], [4, -1, -3, '#7ed957']);
+    return v;
+  } },
+  { keys: ['かに', '蟹', 'crab'], build: p => {
+    const front = ['R..R....R..R','RR.R....R.RR','.RRRRRRRRRR.','R.RKRRRRKR.R','..RRRRRRRR..','.R.R.RR.R.R.'];
+    return fromLayers(rep(front, 2), p);
+  } },
+  { keys: ['たこ', '蛸', 'octopus'], build: p => {
+    const front = ['..AAAAAA..','.AAAAAAAA.','AKAAAAAAKA','AAAAAAAAAA','AAAAAAAAAA','A.A.AA.A.A','A.A.AA.A.A'];
+    const back = front.map(r => r.replace(/K/g, 'A'));
+    return fromLayers([back, back, front], ['#e91e63', p[1], p[2], p[3]]);
+  } },
+  { keys: ['ちょう', '蝶', 'butterfly'], build: p => {
+    const front = ['BB..K..BB','BBBBKBBBB','BBWKKKWBB','.BBBKBBB.','BBWKKKWBB','BBBBKBBBB','BB..K..BB'];
+    return fromLayers([front], p);
+  } },
+  { keys: ['きつね', '狐', 'fox'], build: p => {
+    const front = ['AA......AA','AAA....AAA','AAAAAAAAAA','AKAAAAAAKA','AAWWWWWWAA','AAA WKKW AAA'.replace(/ /g, ''),'.AAAAAAAA.','AAAAAAAAAA','AA......AA'];
+    const back = front.map(r => r.replace(/[KW]/g, 'A'));
+    const v = fromLayers([back, back, front], ['#e67e22', p[1], p[2], p[3]]);
+    v.push([5, 0, 0, '#e67e22'], [6, 1, 0, '#e67e22'], [6, 2, 0, '#f7f7f2']);
+    return v;
+  } },
+  { keys: ['さる', '猿', 'monkey'], build: p => {
+    const front = ['.AAAAAAAA.','AAWWWWWWAA','AWKWWWWKWA','AWWWWWWWW A'.replace(/ /g, ''),'AAWWKKWWAA','.AAAAAAAA.','AAAAAAAAAA','AA......AA'];
+    const back = front.map(r => r.replace(/[KW]/g, 'A'));
+    const v = fromLayers([back, back, front], ['#8d6e63', p[1], p[2], p[3]]);
+    v.push([5, 3, 0, '#8d6e63'], [6, 4, 0, '#8d6e63'], [6, 5, 0, '#8d6e63']);
+    return v;
+  } },
+  { keys: ['ペンギン'.replace('ペ', 'ぺ'), 'イルカ', 'いるか', 'dolphin'], build: p => {
+    const side = ['.....AAA....','...AAAAAAA..','.AAAAAAAAAA.','AKAAAAAAAAAA','AAAAAAAAAAA.','..AAAA.A....','..AA...AA...'];
+    return fromLayers(rep(side, 2), ['#3498db', p[1], p[2], p[3]]);
+  } },
+  { keys: ['船', 'ふね', 'ship', 'boat'], build: p => {
+    const v = [];
+    for (let x = -6; x <= 6; x++) for (let z = -1; z <= 1; z++) {
+      if (Math.abs(x) === 6 && z !== 0) continue;
+      v.push([x, 0, z, '#8d6e63']); v.push([x, 1, z, Math.abs(z) === 1 || Math.abs(x) >= 5 ? '#a1887f' : '#d7ccc8']);
+    }
+    for (let y = 2; y <= 8; y++) v.push([0, y, 0, '#6d4c41']);
+    const sail = ['.WWW.','.WWWW','.WWWWW','.WWWW','.WWW.'];
+    sail.forEach((row, i) => [...row].forEach((ch, x) => { if (ch === 'W') v.push([x - 1, 8 - i, 1, '#f7f7f2']); }));
+    v.push([0, 9, 0, '#e74c3c'], [1, 9, 0, '#e74c3c']);
+    return v;
+  } },
+  { keys: ['山', 'やま', 'mountain'], build: p => {
+    const v = [];
+    for (let y = 0; y < 8; y++) {
+      const r = 7 - y;
       for (let x = -r; x <= r; x++) for (let z = -r; z <= r; z++) {
-        if (Math.abs(x) === r && Math.abs(z) === r && rand() > 0.5) continue;
-        if (y > 0 && rand() > 0.92) continue;
-        v.push([x, y, z, c]);
+        if (Math.max(Math.abs(x), Math.abs(z)) !== r && y < 7) continue;
+        v.push([x, y, z, y >= 6 ? '#f7f7f2' : (y >= 3 ? '#95a5a6' : '#27ae60')]);
       }
     }
-    v.push([0, layers, 0, palette[1]]);
+    return v;
+  } },
+  { keys: ['虹', 'にじ', 'rainbow'], build: p => {
+    const v = [], cols = ['#e74c3c', '#f39c12', '#f1c40f', '#27ae60', '#3498db', '#9b59b6'];
+    cols.forEach((c, i) => {
+      const r = 9 - i;
+      for (let a = 0; a <= 180; a += 4) {
+        const x = Math.round(Math.cos(a * Math.PI / 180) * r), y = Math.round(Math.sin(a * Math.PI / 180) * r);
+        v.push([x, y, 0, c], [x, y, 1, c]);
+      }
+    });
+    v.push([-10, 0, 0, '#f7f7f2'], [-9, 1, 0, '#f7f7f2'], [9, 0, 0, '#f7f7f2'], [10, 1, 0, '#f7f7f2']);
+    return v;
+  } },
+  { keys: ['カップ', 'コーヒー', 'coffee', 'cup'], build: p => {
+    const v = [];
+    for (let y = 0; y < 5; y++) for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++)
+      if (Math.max(Math.abs(x), Math.abs(z)) === 3 || y === 0) v.push([x, y, z, '#f7f7f2']);
+    for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) v.push([x, 4, z, '#6d4c41']);
+    v.push([4, 3, 0, '#f7f7f2'], [5, 3, 0, '#f7f7f2'], [5, 2, 0, '#f7f7f2'], [5, 1, 0, '#f7f7f2'], [4, 1, 0, '#f7f7f2']);
+    v.push([-1, 6, 0, '#bdc3c7'], [0, 7, 0, '#bdc3c7'], [1, 8, 0, '#bdc3c7']);
+    return v;
+  } },
+  { keys: ['ギター', 'guitar'], build: p => {
+    const front = ['.....NN','....NN.','...NN..','..NN...','.AAAA..','AAAAAAA','AAAKAAA','AAAAAAA','.AAAAA.','..AAA..'];
+    return fromLayers(rep(front, 2), ['#e67e22', p[1], p[2], p[3]]);
+  } },
+  { keys: ['カメラ', 'camera'], build: p => {
+    const front = ['...KKK....','KKKKKKKKKK','KGGGGGGGGK','KGKKKKKKGK','KGKSSSSKGK','KGKKKKKKGK','KGGGGGGGGK','KKKKKKKKKK'];
+    const back = front.map(r => r.replace(/[GS]/g, 'K'));
+    const v = fromLayers([back, back, front], p);
+    v.push([3, 7, 2, '#e74c3c']);
+    return v;
+  } },
+  { keys: ['剣', 'けん', 'sword'], build: p => {
+    const v = [];
+    for (let y = 3; y <= 11; y++) v.push([0, y, 0, '#dfe6e9'], [0, y, 1, '#b2bec3']);
+    v.push([0, 12, 0, '#dfe6e9']);
+    v.push([-2, 2, 0, '#f1c40f'], [-1, 2, 0, '#f1c40f'], [0, 2, 0, '#f1c40f'], [1, 2, 0, '#f1c40f'], [2, 2, 0, '#f1c40f']);
+    v.push([0, 1, 0, '#6d4c41'], [0, 0, 0, '#6d4c41'], [0, -1, 0, '#f1c40f']);
+    return v;
+  } },
+  { keys: ['ドラゴン', 'dragon', '竜'], build: p => {
+    const front = ['A........A','AA......AA','AAAAAAAAAA','AKAAAAAAKA','AAAWWWWAAA','AAAAAAAAAA','BAAAAAAAA B'.replace(/ /g, ''),'BBAAAAAABB','.AAAAAAAA.','AA......AA'];
+    const back = front.map(r => r.replace(/[KWB]/g, 'A'));
+    const v = fromLayers([back, back, front], ['#27ae60', p[1], p[2], p[3]]);
+    v.push([-6, 8, 0, '#145a32'], [-7, 9, 0, '#145a32'], [5, 8, 0, '#145a32'], [6, 9, 0, '#145a32']);
+    v.push([0, 4, 3, '#f39c12'], [0, 4, 4, '#e74c3c']);
+    return v;
+  } },
+  { keys: ['ユニコーン', 'unicorn'], build: p => {
+    const front = ['....Y.....','...YYY....','AA.AAAA.AA','AAAAAAAAAA','AKAAAAAAKA','AAAAPPPPAA','AAAAAAAAAA','.AAAAAAAA.','AAAAAAAAAA','AA......AA'];
+    const back = front.map(r => r.replace(/[KPY]/g, 'A'));
+    const v = fromLayers([back, back, front], ['#f8bbd0', p[1], p[2], p[3]]);
+    v.push([-5, 6, 0, '#9b59b6'], [-6, 5, 0, '#3498db'], [-6, 4, 0, '#e91e63']);
+    return v;
+  } },
+];
+TEMPLATES.push(...EXTRA_TEMPLATES);
+
+// ---- Prompt modifiers: color / size / accessories / pattern / count ----
+// 「赤いねこ」「大きい城」「帽子をかぶったペンギン」「しましまのねこ」「ねこ2つ」
+const COLOR_WORDS = [
+  ['赤', '#e74c3c'], ['青', '#3498db'], ['水色', '#7ed6df'], ['緑', '#27ae60'], ['黄色', '#f1c40f'],
+  ['ピンク', '#ff9fb6'], ['紫', '#9b59b6'], ['白', '#f7f7f2'], ['黒', '#2c3e50'], ['オレンジ', '#f39c12'],
+  ['茶色', '#8d6e63'], ['金', '#d4af37'], ['銀', '#bdc3c7'], ['虹色', null],
+  ['red', '#e74c3c'], ['blue', '#3498db'], ['green', '#27ae60'], ['yellow', '#f1c40f'],
+  ['pink', '#ff9fb6'], ['purple', '#9b59b6'], ['white', '#f7f7f2'], ['black', '#2c3e50'],
+];
+function boundsOf(v) {
+  const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
+  for (const p of v) for (let i = 0; i < 3; i++) { if (p[i] < min[i]) min[i] = p[i]; if (p[i] > max[i]) max[i] = p[i]; }
+  return { min, max };
+}
+function scaleVoxels(v, f) {
+  if (f === 1) return v;
+  if (f > 1) { // nearest-neighbour upscale (integer)
+    const out = [];
+    for (const [x, y, z, c] of v) for (let dx = 0; dx < f; dx++) for (let dy = 0; dy < f; dy++) for (let dz = 0; dz < f; dz++)
+      out.push([x * f + dx, y * f + dy, z * f + dz, c]);
+    return out;
+  }
+  // downscale by sampling every other voxel, keep silhouette
+  const seen = new Map();
+  for (const [x, y, z, c] of v) {
+    const k = [Math.floor(x / 2), Math.floor(y / 2), Math.floor(z / 2)];
+    if (!seen.has(k.join(','))) seen.set(k.join(','), [...k, c]);
+  }
+  return [...seen.values()];
+}
+function addAccessory(v, kind) {
+  const { min, max } = boundsOf(v);
+  const cx = Math.round((min[0] + max[0]) / 2), cz = Math.round((min[2] + max[2]) / 2), top = max[1] + 1;
+  const out = [...v];
+  if (kind === 'hat') {
+    for (let x = cx - 2; x <= cx + 2; x++) for (let z = cz - 2; z <= cz + 2; z++) out.push([x, top, z, '#2c3e50']);
+    for (let y = 1; y <= 3; y++) for (let x = cx - 1; x <= cx + 1; x++) for (let z = cz - 1; z <= cz + 1; z++)
+      out.push([x, top + y, z, y === 1 ? '#e74c3c' : '#2c3e50']);
+  } else if (kind === 'crown') {
+    for (let x = cx - 2; x <= cx + 2; x++) for (let z = cz - 2; z <= cz + 2; z++)
+      if (Math.abs(x - cx) === 2 || Math.abs(z - cz) === 2) out.push([x, top, z, '#f1c40f']);
+    for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2], [0, -2], [0, 2], [-2, 0], [2, 0]])
+      out.push([cx + dx, top + 1, cz + dz, '#f1c40f']);
+    out.push([cx, top, cz + 2, '#e74c3c']);
+  } else if (kind === 'ribbon') {
+    out.push([cx + 2, top, cz + 1, '#e91e63'], [cx + 3, top + 1, cz + 1, '#e91e63'],
+             [cx + 1, top + 1, cz + 1, '#e91e63'], [cx + 2, top + 1, cz + 1, '#ff9fb6']);
+  } else if (kind === 'glasses') {
+    const fy = max[1] - 2, fz = max[2] + 1;
+    for (const dx of [-3, -2, 2, 3]) out.push([cx + dx, fy, fz, '#22252d']);
+    out.push([cx - 1, fy, fz, '#22252d'], [cx, fy, fz, '#22252d'], [cx + 1, fy, fz, '#22252d']);
+  } else if (kind === 'wings') {
+    const my = Math.round((min[1] + max[1]) / 2);
+    for (const sgn of [-1, 1]) for (let i = 1; i <= 3; i++) for (let j = 0; j <= 3 - i; j++)
+      out.push([sgn > 0 ? max[0] + i : min[0] - i, my + j, min[2], '#dfe6e9']);
+  } else if (kind === 'horn') {
+    out.push([cx, top, cz, '#f1c40f'], [cx, top + 1, cz, '#f1c40f'], [cx, top + 2, cz, '#f7f7f2']);
+  }
+  const map = new Map(out.map(p => [key3(p[0], p[1], p[2]), p]));
+  return [...map.values()];
+}
+// Unknown words become a seeded mascot (ears/eyes/body), not an abstract stack:
+// the word's hash picks body color, ear shape, belly and accessory.
+function mascotFromWord(word, palette, rand) {
+  const bodyC = palette[0], subC = palette[1];
+  const ear = Math.floor(rand() * 3); // 0 round, 1 pointy, 2 antenna
+  const rows = [];
+  rows.push(ear === 2 ? '....AA....' : ear === 1 ? 'AA......AA' : '.AA....AA.');
+  rows.push(ear === 2 ? '....AA....' : 'AAAAAAAAAA');
+  rows.push('AAAAAAAAAA');
+  rows.push('AKAAAAAAKA');
+  rows.push('AAAAPPPPAA');
+  rows.push('.AAAAAAAA.');
+  rows.push('BAAAAAAAA B'.replace(/ /g, ''));
+  rows.push('AAAAAAAAAA');
+  rows.push('.AAAAAAAA.');
+  rows.push('AA......AA');
+  const back = rows.map(r => r.replace(/[KPB]/g, 'A'));
+  const v = fromLayers([back, back, rows], [bodyC, subC, palette[2], palette[3]]);
+  if (rand() > 0.5) v.push([5, 1, 0, bodyC], [6, 2, 0, bodyC], [6, 3, 0, subC]); // tail
+  return v;
+}
+
+function generateFromText(prompt) {
+  const raw = prompt.trim();
+  const seed = hashStr(raw.toLowerCase());
+  const rand = rng(seed);
+  let palette = [...PALETTES[seed % PALETTES.length]];
+  const lower = raw.toLowerCase();
+  // Modifiers
+  let colorWord = null, rainbow = false;
+  for (const [w, c] of COLOR_WORDS) if (lower.includes(w)) { colorWord = c; rainbow = c === null; break; }
+  if (colorWord) palette[0] = colorWord;
+  const scale = /巨大|でかい|大きい|おおきい|big|huge/.test(lower) ? 2
+    : /小さい|ちいさい|ミニ|mini|small/.test(lower) ? 0.5 : 1;
+  const accessories = [];
+  if (/帽子|ぼうし|hat/.test(lower)) accessories.push('hat');
+  if (/王冠|おうかん|crown/.test(lower)) accessories.push('crown');
+  if (/リボン|ribbon/.test(lower)) accessories.push('ribbon');
+  if (/めがね|眼鏡|メガネ|glasses/.test(lower)) accessories.push('glasses');
+  if (/羽|はね|翼|wings?/.test(lower)) accessories.push('wings');
+  if (/角|つの|horn/.test(lower)) accessories.push('horn');
+  const striped = /しましま|縞|striped?/.test(lower);
+  const dotted = /水玉|ドット|dotted?/.test(lower);
+  const countM = lower.match(/([2-4])\s*(つ|個|匹|体)/);
+  const count = countM ? Math.min(4, parseInt(countM[1])) : 1;
+
+  const tpl = TEMPLATES.find(t => t.keys.some(k => lower.includes(k.toLowerCase())));
+  let v = tpl ? tpl.build(palette) : mascotFromWord(raw, palette, rand);
+  // Front-facing character templates are only 3 slices deep and read as flat
+  // slabs; thicken them so they read as solid voxel figures.
+  const THICKEN = ['ねこ','いぬ','うさぎ','ペンギン','くま','パンダ','ぶた','ぞう','ひよこ','たこ','きつね','さる','ドラゴン','ユニコーン','ロボット','雪だるま'];
+  if (!tpl || tpl.keys.some(k => THICKEN.includes(k))) {
+    const b = boundsOf(v);
+    if (b.max[2] - b.min[2] <= 3) v = v.flatMap(p => { const z = (p[2] - b.min[2]) * 2 + b.min[2]; return [[p[0], p[1], z, p[3]], [p[0], p[1], z + 1, p[3]]]; });
+  }
+  if (rainbow) {
+    const cols = ['#e74c3c', '#f39c12', '#f1c40f', '#27ae60', '#3498db', '#9b59b6'];
+    const { min, max } = boundsOf(v);
+    v = v.map(p => [p[0], p[1], p[2], cols[Math.abs(Math.floor((p[1] - min[1]) / Math.max(1, (max[1] - min[1] + 1) / cols.length))) % cols.length]]);
+  } else if (striped) {
+    v = v.map(p => [p[0], p[1], p[2], ((p[1] % 4) + 4) % 4 < 2 ? p[3] : '#f7f7f2']);
+  } else if (dotted) {
+    v = v.map(p => [p[0], p[1], p[2], ((p[0] + p[1] * 2 + p[2]) % 5 === 0) ? '#f7f7f2' : p[3]]);
+  }
+  for (const a of accessories) v = addAccessory(v, a);
+  v = scaleVoxels(v, scale);
+  if (count > 1) {
+    const { min, max } = boundsOf(v);
+    const w = max[0] - min[0] + 3, out = [];
+    for (let i = 0; i < count; i++) for (const p of v) out.push([p[0] + i * w - Math.floor((count - 1) * w / 2), p[1], p[2], p[3]]);
+    v = out;
   }
   const map = new Map(v.map(p => [key3(p[0], p[1], p[2]), p]));
   return [...map.values()];
@@ -635,14 +1013,38 @@ function generateFromImageData(imgData, size = 28, depth = 6) {
 }
 
 // Binary STL export (for 3D printing), exposed faces only.
-function voxelsToSTL(voxels) {
-  const set = new Set(voxels.map(p => key3(p[0], p[1], p[2])));
+// opts: { sizeMm: longest side in mm (default: 1 voxel = 1mm),
+//         keyholder: add a hanging tab with a hole on top,
+//         base: add a flat base plate under the model }
+function voxelsToSTL(voxels, opts = {}) {
+  let v = voxels.map(p => [p[0], p[1], p[2]]);
+  const { min, max } = boundsOf(voxels);
+  if (opts.base) {
+    for (let x = min[0] - 1; x <= max[0] + 1; x++)
+      for (let z = min[2] - 1; z <= max[2] + 1; z++) v.push([x, min[1] - 1, z]);
+  }
+  if (opts.keyholder) {
+    // Tab above the top centre with a through-hole (ring in the XY plane).
+    const cx = Math.round((min[0] + max[0]) / 2), cz = Math.round((min[2] + max[2]) / 2);
+    const top = max[1];
+    for (let y = top + 1; y <= top + 4; y++)
+      for (let x = cx - 2; x <= cx + 2; x++) {
+        const dx = x - cx, dy = y - (top + 2.5);
+        if (dx * dx + dy * dy > 6.5) continue;      // outer circle
+        if (dx * dx + dy * dy <= 1.6) continue;      // hole
+        v.push([x, y, cz]);
+      }
+    v.push([cx, top + 1, cz]); // connector
+  }
+  const set = new Set(v.map(p => key3(p[0], p[1], p[2])));
+  const span = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]) + 1;
+  const unit = opts.sizeMm ? opts.sizeMm / span : 1; // mm per voxel
   const tris = [];
   const quad = (a, b, c, d, n) => { tris.push([a, b, c, n], [a, c, d, n]); };
-  for (const [x, y, z] of voxels) {
+  for (const [x, y, z] of v) {
     for (const f of FACES) {
       if (set.has(key3(x + f.n[0], y + f.n[1], z + f.n[2]))) continue;
-      const c = f.c.map(([cx, cy, cz]) => [x + cx, y + cy, z + cz]);
+      const c = f.c.map(([cx, cy, cz]) => [(x + cx - min[0]) * unit, (y + cy - min[1]) * unit, (z + cz - min[2]) * unit]);
       quad(c[0], c[1], c[2], c[3], f.n);
     }
   }
@@ -655,5 +1057,12 @@ function voxelsToSTL(voxels) {
   });
   return new Blob([buf], { type: 'model/stl' });
 }
+// Physical size (mm) of a model at a given longest-side setting.
+function modelSizeMm(voxels, sizeMm) {
+  const { min, max } = boundsOf(voxels);
+  const dims = [0, 1, 2].map(i => max[i] - min[i] + 1);
+  const unit = sizeMm / Math.max(...dims);
+  return dims.map(d => Math.round(d * unit * 10) / 10);
+}
 
-if (typeof module !== 'undefined') module.exports = { VoxelView, buildMesh, renderVoxels, generateFromText, generateFromImageData, voxelsToSTL, hashStr };
+if (typeof module !== 'undefined') module.exports = { VoxelView, buildMesh, buildChunkMesh, chunkKeyOf, renderVoxels, generateFromText, generateFromImageData, voxelsToSTL, modelSizeMm, hashStr, TEMPLATES };
