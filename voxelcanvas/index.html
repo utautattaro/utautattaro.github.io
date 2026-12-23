@@ -32,7 +32,7 @@
   <p class="heroDesc">VOXELCANVAS is a place where you can freely create works of art and co-create asynchronously with others.</p>
   <p class="heroNote">2017-2024。公開されていたモデルと一緒に、帰ってきました。言葉や画像から作って、フォークして、直せます。</p>
   <div class="genbox" id="generate">
-    <input id="prompt" type="text" placeholder="作りたいもの（例：赤いねこ、帽子のペンギン、大きい城）" maxlength="60">
+    <input id="prompt" type="text" placeholder="作りたいもの（例：赤いねこ）" maxlength="60">
     <button id="genBtn" class="primary">create</button>
     <label class="upload">image<input id="imgInput" type="file" accept="image/*" hidden></label>
   </div>
@@ -55,27 +55,27 @@
         <p id="viewerMeta" class="metaLine"></p>
         <div id="lineage" class="lineage"></div>
         <div class="toolGroup">
-          <div class="toolLabel">tools</div>
+          <div class="toolLabel">✎</div>
           <div class="btnRow" id="toolRow">
-            <button data-tool="orbit" class="tool active">orbit</button>
-            <button data-tool="add" class="tool">add</button>
-            <button data-tool="paint" class="tool">paint</button>
-            <button data-tool="erase" class="tool">erase</button>
+            <button data-tool="orbit" class="tool active" title="orbit / 回転">⟳</button>
+            <button data-tool="add" class="tool" title="add / 追加">＋</button>
+            <button data-tool="paint" class="tool" title="paint / 塗る">✎</button>
+            <button data-tool="erase" class="tool" title="erase / 消す">⌫</button>
           </div>
           <div class="palette" id="palette"></div>
           <div class="btnRow">
-            <button id="undoBtn" class="ghost" disabled>↩ undo</button>
-            <button id="redoBtn" class="ghost" disabled>↪ redo</button>
-            <button id="fitBtn" class="ghost">fit</button>
+            <button id="undoBtn" class="ghost" disabled title="undo">↩</button>
+            <button id="redoBtn" class="ghost" disabled title="redo">↪</button>
+            <button id="fitBtn" class="ghost" title="fit / 全体表示">⛶</button>
           </div>
         </div>
         <div class="btnRow actions">
-          <button id="forkBtn" class="primary">fork and edit</button>
-          <button id="shareBtn" class="ghost">share link</button>
-          <button id="saveBtn" class="ghost">save</button>
+          <button id="forkBtn" class="primary" title="fork and edit">⑂ fork</button>
+          <button id="shareBtn" class="ghost" title="share link">🔗</button>
+          <button id="saveBtn" class="ghost" title="save">💾</button>
         </div>
         <div class="toolGroup">
-          <div class="toolLabel">export / 3D print</div>
+          <div class="toolLabel">⬇</div>
           <div class="btnRow">
             <select id="stlSize" aria-label="実寸（最長辺）">
               <option value="30">最長辺 30mm</option>
@@ -89,14 +89,19 @@
           <label class="checkRow"><input type="checkbox" id="stlBase"> 台座を付ける</label>
           <p class="hint" id="stlDims"></p>
           <div class="btnRow">
-            <button id="downloadBtn" class="ghost">export STL</button>
-            <button id="glbBtn" class="ghost">export GLB</button>
-            <button id="objBtn" class="ghost">export OBJ</button>
+            <button id="downloadBtn" class="ghost" title="3Dプリント用">⬇ STL</button>
+            <button id="glbBtn" class="ghost" title="他の3Dツール用">⬇ GLB</button>
+            <button id="objBtn" class="ghost" title="他の3Dツール用">⬇ OBJ</button>
           </div>
-          <p class="hint">GLB / OBJ は旧VOXELCANVAS方式（パレットテクスチャ、1ボクセル=0.1）。OBJは .obj / .mtl / .png の3点。</p>
+          <p class="hint">STLは3Dプリント用、GLB / OBJは他の3Dツールで開く用です。</p>
         </div>
         <p class="hint">編集ツールではモデルをタップ／クリック。追加は面の隣に、塗るは色変更、消すは削除です。</p>
       </div>
+    </div>
+    <div id="lineageTreeWrap" hidden>
+      <h3 class="treeTitle">fork tree</h3>
+      <p class="hint treeHint">親から子へ、フォークでつながる系譜です。ノードを押すとそのモデルへ移動します。</p>
+      <div id="lineageTree" class="lineageTree"></div>
     </div>
   </section>
 
@@ -127,6 +132,7 @@
 </main>
 
 <footer><span>VOXELCANVAS</span><span>Term / Privacy / Manage</span><span>旧モデルの著作権は各作者に帰属します</span></footer>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <script src="voxel.js"></script>
 <script src="app.js"></script>
 </body>

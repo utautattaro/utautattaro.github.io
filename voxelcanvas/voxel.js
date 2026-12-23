@@ -31,6 +31,21 @@ const FACES = [
   { n: [0, 0,-1], s: 'nz', c: [[1,0,0],[0,0,0],[0,1,0],[1,1,0]] },
 ];
 
+// Cheap ambient occlusion: darken a face by how many voxels crowd the
+// layer just outside it (crevices and contact areas read as shadowed).
+function faceAO(has, x, y, z, n) {
+  const ax = n[0] !== 0 ? 0 : n[1] !== 0 ? 1 : 2;
+  const t1 = (ax + 1) % 3, t2 = (ax + 2) % 3;
+  const base = [x + n[0], y + n[1], z + n[2]];
+  let crowd = 0;
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    if (!a && !b) continue;
+    const q = [...base]; q[t1] += a; q[t2] += b;
+    if (has(q[0], q[1], q[2])) crowd++;
+  }
+  return 1 - Math.min(0.4, crowd * 0.075);
+}
+
 // Build exposed-face mesh + deduped edge segments for a voxel list.
 // Returns { pos, col, idx, edgePos } as typed arrays, centered on bounds center.
 function buildMesh(voxels) {
@@ -48,7 +63,7 @@ function buildMesh(voxels) {
     const [r, g, b] = hexRGB(c);
     for (const f of FACES) {
       if (set.has(key3(x + f.n[0], y + f.n[1], z + f.n[2]))) continue; // hidden face
-      const sh = FACE_SHADE[f.s];
+      const sh = FACE_SHADE[f.s] * faceAO((a,b,c)=>set.has(key3(a,b,c)), x, y, z, f.n);
       const cr = Math.min(1, r * sh), cg = Math.min(1, g * sh), cb = Math.min(1, b * sh);
       const corners = f.c.map(([cx, cy, cz]) => [x + cx - center[0], y + cy - center[1], z + cz - center[2]]);
       for (const p of corners) { pos.push(p[0], p[1], p[2]); col.push(cr, cg, cb); }
@@ -81,7 +96,7 @@ function buildChunkMesh(map, chunkVoxels, center) {
     const [r, g, b] = hexRGB(c);
     for (const f of FACES) {
       if (map.has(key3(x + f.n[0], y + f.n[1], z + f.n[2]))) continue;
-      const sh = FACE_SHADE[f.s];
+      const sh = FACE_SHADE[f.s] * faceAO((a,b,c)=>map.has(key3(a,b,c)), x, y, z, f.n);
       const cr = Math.min(1, r * sh), cg = Math.min(1, g * sh), cb = Math.min(1, b * sh);
       const corners = f.c.map(([cx, cy, cz]) => [x + cx - center[0], y + cy - center[1], z + cz - center[2]]);
       for (const q of corners) { pos.push(q[0], q[1], q[2]); col.push(cr, cg, cb); }
@@ -254,14 +269,41 @@ class VoxelView {
     this.gridBufs = { grid: buf(new Float32Array(grid), gl.ARRAY_BUFFER),
                       gridCol: buf(new Float32Array(gridCol), gl.ARRAY_BUFFER) };
     this.gridCount = grid.length / 3;
+    // Contact shadow: soft dark ellipse under the footprint (grounding).
+    const sx = (max[0] - min[0] + 1) / 2 + 1.2, sz = (max[2] - min[2] + 1) / 2 + 1.2;
+    const cx = (min[0] + max[0] + 1) / 2 - this.center[0];
+    const cz = (min[2] + max[2] + 1) / 2 - this.center[2];
+    const shPos = [], shCol = [], SEG = 40;
+    for (let i = 0; i < SEG; i++) {
+      const a0 = i / SEG * Math.PI * 2, a1 = (i + 1) / SEG * Math.PI * 2;
+      shPos.push(cx, gy + 0.02, cz,
+        cx + Math.cos(a0) * sx, gy + 0.02, cz + Math.sin(a0) * sz,
+        cx + Math.cos(a1) * sx, gy + 0.02, cz + Math.sin(a1) * sz);
+      for (let k = 0; k < 3; k++) shCol.push(0.16, 0.13, 0.2);
+    }
+    if (this.shadowBufs) for (const b of Object.values(this.shadowBufs)) gl.deleteBuffer(b);
+    this.shadowBufs = { pos: buf(new Float32Array(shPos), gl.ARRAY_BUFFER),
+                        col: buf(new Float32Array(shCol), gl.ARRAY_BUFFER) };
+    this.shadowCount = shPos.length / 3;
   }
   fit() {
-    const asp = this.canvas.width / Math.max(1, this.canvas.height);
-    const fov = 0.72;
-    const fitH = this.radius / Math.tan(fov / 2);
-    const fitW = this.radius / (Math.tan(fov / 2) * asp);
-    this.dist = Math.max(fitH, fitW) * 1.18;
-    this.yaw = -0.7; this.pitch = 0.55; this.panX = 0; this.panY = 0;
+    this.yaw = -0.7; this.pitch = 0.5; this.panX = 0; this.panY = 0;
+    const asp = (this.canvas.clientWidth || this.canvas.width) / Math.max(1, this.canvas.clientHeight || this.canvas.height);
+    const t = Math.tan(0.72 / 2);
+    if (!this.bounds) { this.dist = this.radius / t * 1.05; return; }
+    // Project the 8 bounds corners at the initial angle and fit those,
+    // so flat or elongated models fill the frame instead of floating far.
+    const { min, max } = this.bounds, c = this.center;
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    let ex = 0, ey = 0, ez = 0;
+    for (const x of [min[0], max[0] + 1]) for (const y of [min[1], max[1] + 1]) for (const z of [min[2], max[2] + 1]) {
+      const px = x - c[0], py = y - c[1], pz = z - c[2];
+      const rx = px * cy + pz * sy, rz = -px * sy + pz * cy;
+      const ry = py * cp - rz * sp, rz2 = py * sp + rz * cp;
+      ex = Math.max(ex, Math.abs(rx)); ey = Math.max(ey, Math.abs(ry)); ez = Math.max(ez, Math.abs(rz2));
+    }
+    this.dist = Math.max(ey / t, ex / (t * asp)) * 1.12 + ez;
   }
   mvp() {
     const asp = this.canvas.width / Math.max(1, this.canvas.height);
@@ -282,8 +324,17 @@ class VoxelView {
     if (!this.mesh) return;
     gl.uniformMatrix4fv(this.uMVP, false, this.mvp());
     const bind = (buf, loc, size) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); };
-    // Grid floor (faint).
-    gl.uniform1f(this.uAlpha, 0.35);
+    // Contact shadow, then grid floor (faint).
+    if (this.shadowBufs) {
+      gl.uniform1f(this.uAlpha, 0.22);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      bind(this.shadowBufs.pos, this.aPos, 3); bind(this.shadowBufs.col, this.aCol, 3);
+      gl.drawArrays(gl.TRIANGLES, 0, this.shadowCount);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+    gl.uniform1f(this.uAlpha, 0.28);
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     bind(this.gridBufs.grid, this.aPos, 3); bind(this.gridBufs.gridCol, this.aCol, 3);
     gl.drawArrays(gl.LINES, 0, this.gridCount);
@@ -296,19 +347,6 @@ class VoxelView {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ch.bufs.idx);
       gl.drawElements(gl.TRIANGLES, ch.counts.idx, gl.UNSIGNED_INT, 0);
     }
-    // Edge lines: constant dark color via aCol trick (disable attrib, set value).
-    gl.disableVertexAttribArray(this.aCol);
-    gl.vertexAttrib3f(this.aCol, 0.05, 0.06, 0.09);
-    gl.uniform1f(this.uAlpha, 0.4);
-    gl.enable(gl.BLEND);
-    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
-    for (const ch of this.chunks.values()) {
-      if (!ch.bufs || !ch.counts.edge) continue;
-      bind(ch.bufs.edge, this.aPos, 3);
-      gl.drawArrays(gl.LINES, 0, ch.counts.edge);
-    }
-    gl.disable(gl.POLYGON_OFFSET_FILL);
-    gl.disable(gl.BLEND);
     gl.enableVertexAttribArray(this.aCol);
   }
   // Ray from screen point (CSS px relative to canvas) into model space.
@@ -360,7 +398,7 @@ class VoxelView {
   }
 }
 
-// ---- 2D isometric fallback (small previews), exposed faces + edges + auto-fit ----
+// ---- 2D isometric fallback (small previews), exposed faces + auto-fit ----
 function renderVoxels(canvas, voxels, rot = 0) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
@@ -372,15 +410,14 @@ function renderVoxels(canvas, voxels, rot = 0) {
   const xs = pts.map(p => p[0] - p[2]), ys = pts.map(p => (p[0] + p[2]) / 2 - p[1]);
   const spanX = Math.max(...xs) - Math.min(...xs) + 2;
   const spanY = Math.max(...ys) - Math.min(...ys) + 2.5;
-  const s = Math.min(W / spanX, H / spanY) * 0.94;
+  const s = Math.min(W / spanX, H / spanY) * 0.98;
   const ox = W / 2 - ((Math.max(...xs) + Math.min(...xs)) / 2) * s;
   const oy = H / 2 - ((Math.max(...ys) + Math.min(...ys)) / 2) * s;
   const sorted = [...pts].sort((a, b) => (a[0] + a[2]) - (b[0] + b[2]) || a[1] - b[1]);
   const face = (poly, fill) => {
     ctx.beginPath();
     poly.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
-    ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
-    ctx.strokeStyle = 'rgba(10,12,18,0.35)'; ctx.lineWidth = Math.max(0.6, s * 0.045); ctx.stroke();
+    ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); // no per-voxel outlines
   };
   for (const [x, y, z, c] of sorted) {
     const cx = ox + (x - z) * s, cy = oy + ((x + z) / 2 - y) * s;
