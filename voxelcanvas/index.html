@@ -5,46 +5,70 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VOXELCANVAS — ボクセルを作って、共有しよう</title>
 <meta name="description" content="テキストや画像からボクセルモデルを生成し、編集して共有できるWebサービス。2017-2024年に運営されたVOXELCANVASの復活版プロトタイプ。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpolygon points='50,5 95,28 50,50 5,28' fill='%23ffc266'/%3E%3Cpolygon points='5,28 50,50 50,95 5,72' fill='%23d98a1f'/%3E%3Cpolygon points='95,28 50,50 50,95 95,72' fill='%23ffb340'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <div class="logo">VOXEL<span>CANVAS</span></div>
+  <a class="logo" href="#top" aria-label="VOXELCANVAS">
+    <svg class="cube" viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,5 95,28 50,50 5,28" fill="#ffc266"/><polygon points="5,28 50,50 50,95 5,72" fill="#d98a1f"/><polygon points="95,28 50,50 50,95 95,72" fill="#ffb340"/></svg>
+    <span class="wordmark">VOXEL<em>CANVAS</em></span>
+  </a>
   <nav>
     <a href="#gallery">ギャラリー</a>
-    <a href="#generate">AI生成</a>
+    <a href="#generate">生成</a>
     <a href="#about">について</a>
   </nav>
-  <div class="credits" title="生成クレジット（プロトタイプではブラウザ内に保存）">⚡ <span id="creditCount">-</span></div>
+  <div class="credits" title="生成クレジット（ブラウザ内に保存）">⚡<span id="creditCount">-</span></div>
 </header>
 
-<section class="hero">
+<section class="hero" id="top">
   <h1>言葉から、ボクセルを。</h1>
   <p>テキストや画像から3Dボクセルモデルを生成して、その場で編集・共有。2017年から7年続いたVOXELCANVASが、AI時代に帰ってきました。</p>
   <div class="genbox" id="generate">
-    <input id="prompt" type="text" placeholder="作りたいものを入力（例：ねこ、ロケット、家、木、ハート）" maxlength="60">
-    <button id="genBtn">生成する</button>
+    <input id="prompt" type="text" placeholder="作りたいもの（例：ねこ、ペンギン、ロケット、城）" maxlength="60">
+    <button id="genBtn" class="primary">生成する</button>
     <label class="upload">画像から<input id="imgInput" type="file" accept="image/*" hidden></label>
   </div>
-  <p class="hint">生成はブラウザ内で完結します（原価ゼロ）。同じ入力はキャッシュから即表示され、クレジットを消費しません。</p>
+  <div class="chips" id="promptChips"></div>
+  <p class="hint">生成はブラウザ内で完結します。同じ入力はキャッシュから即表示され、クレジットを消費しません。</p>
 </section>
 
 <main>
   <section id="viewerSection" hidden>
-    <h2 id="viewerTitle">モデル</h2>
+    <div class="viewerHead">
+      <h2 id="viewerTitle">モデル</h2>
+      <button id="closeViewer" class="ghost" aria-label="閉じる">✕</button>
+    </div>
     <div class="viewerWrap">
-      <canvas id="viewer" width="720" height="520"></canvas>
+      <div class="canvasBox">
+        <canvas id="viewer"></canvas>
+        <div class="canvasHint" id="canvasHint">ドラッグで回転 ／ ホイール・ピンチで拡大</div>
+      </div>
       <div class="viewerSide">
-        <p id="viewerMeta"></p>
-        <div id="lineage" class="hint"></div>
-        <div class="tools">
-          <label>色 <input type="color" id="colorPick" value="#e74c3c"></label>
-          <button id="rotateBtn">回転</button>
-          <button id="downloadBtn">STL書き出し</button>
-          <button id="saveBtn">ギャラリーに保存</button>
-          <button id="forkBtn">フォークして編集</button>
+        <p id="viewerMeta" class="metaLine"></p>
+        <div id="lineage" class="lineage"></div>
+        <div class="toolGroup">
+          <div class="toolLabel">ツール</div>
+          <div class="btnRow" id="toolRow">
+            <button data-tool="orbit" class="tool active">回転</button>
+            <button data-tool="add" class="tool">追加</button>
+            <button data-tool="paint" class="tool">塗る</button>
+            <button data-tool="erase" class="tool">消す</button>
+          </div>
+          <div class="palette" id="palette"></div>
+          <div class="btnRow">
+            <button id="undoBtn" class="ghost" disabled>↩ 元に戻す</button>
+            <button id="redoBtn" class="ghost" disabled>↪ やり直す</button>
+            <button id="fitBtn" class="ghost">全体表示</button>
+          </div>
         </div>
-        <p class="hint">クリックでボクセル追加、右クリックで削除（手前の一番上の面に対して）。</p>
+        <div class="btnRow actions">
+          <button id="forkBtn" class="primary">フォークして編集</button>
+          <button id="saveBtn" class="ghost">ギャラリーに保存</button>
+          <button id="downloadBtn" class="ghost">STL書き出し</button>
+        </div>
+        <p class="hint">編集ツールではモデルをタップ／クリック。追加は面の隣に、塗るは色変更、消すは削除です。</p>
       </div>
     </div>
   </section>
@@ -53,7 +77,7 @@
     <h2>ギャラリー</h2>
     <div class="filters">
       <input id="search" type="search" placeholder="モデル名・作者・タグで検索">
-      <select id="sort">
+      <select id="sort" aria-label="並び替え">
         <option value="new">新しい順</option>
         <option value="view">閲覧数順</option>
         <option value="fav">お気に入り順</option>
@@ -63,7 +87,7 @@
     <p id="countMsg" class="hint"></p>
     <div id="grid" class="grid"></div>
     <p id="emptyMsg" class="hint" hidden>該当するモデルがありません。</p>
-    <button id="moreBtn" hidden>もっと見る</button>
+    <button id="moreBtn" class="ghost" hidden>もっと見る</button>
   </section>
 
   <section id="about">

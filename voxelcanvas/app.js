@@ -1,12 +1,14 @@
-// Gallery + viewer + generation UI. Static hosting friendly: data/models.json + localStorage.
+// Gallery + viewer + editor + generation UI. Static hosting friendly.
 const $ = s => document.querySelector(s);
 let models = [];
-let current = null;      // model being viewed/edited
-let rot = 0;
-let hits = [];
+let current = null;
+let view = null;
+let tool = 'orbit';
+let paintColor = '#e74c3c';
+let undoStack = [], redoStack = [];
+let dirty = false;
 
-// Credits: free daily allowance, cache hits are free. Prototype keeps this client-side;
-// production moves the ledger server-side (see README).
+// ---- Credits ----
 const DAILY_FREE = 10;
 function creditState() {
   const today = new Date().toISOString().slice(0, 10);
@@ -23,6 +25,20 @@ function spendCredit() {
 }
 function genCache() { return JSON.parse(localStorage.getItem('vc-gen-cache') || '{}'); }
 
+// ---- Display title: legacy names are often the author name or the default
+// "voxelover". Prefer a meaningful tag, keep the original name visible in meta.
+function displayTitle(m) {
+  const name = (m.name || '').trim();
+  const generic = !name || name === 'voxelover' || name === m.author;
+  if (!generic) return name;
+  const tag = (m.tags || []).find(t => t && t !== name && t !== m.author);
+  if (tag) return tag;
+  return name && name !== 'voxelover' ? name : '無題のモデル';
+}
+function authorLabel(m) {
+  return m.author && m.author !== '作者不明' ? m.author : '作者不明';
+}
+
 const PAGE = 60;
 let shown = PAGE;
 
@@ -30,47 +46,86 @@ async function loadModels() {
   const res = await fetch('data/models.json');
   const data = await res.json();
   const mine = JSON.parse(localStorage.getItem('vc-my-models') || '[]');
-  // Legacy models with no voxel payload (12 of 936) stay in the data but off the gallery.
   models = [...mine, ...data.models.filter(m => m.voxelCount > 0)];
   renderGallery();
+  const params = new URLSearchParams(location.search);
+  if (params.get('q')) { $('#prompt').value = params.get('q'); $('#genBtn').click(); }
+  else if (params.get('model')) {
+    const m = modelById(params.get('model'));
+    if (m) openViewer(structuredClone(m));
+  }
+}
+
+function searchScore(m, tokens) {
+  const title = displayTitle(m).toLowerCase();
+  const name = (m.name || '').toLowerCase();
+  const author = (m.author || '').toLowerCase();
+  const tags = (m.tags || []).map(t => t.toLowerCase());
+  let score = 0;
+  for (const tok of tokens) {
+    if (title === tok) score += 100;
+    else if (title.startsWith(tok)) score += 60;
+    else if (title.includes(tok)) score += 40;
+    else if (tags.some(t => t === tok)) score += 50;
+    else if (tags.some(t => t.includes(tok))) score += 30;
+    else if (author === tok) score += 45;
+    else if (author.includes(tok)) score += 25;
+    else if (name.includes(tok) && name !== 'voxelover') score += 20;
+    else return -1; // every token must match something real
+  }
+  return score;
 }
 
 function renderGallery() {
   const q = $('#search').value.trim().toLowerCase();
+  const tokens = q ? q.split(/\s+/) : [];
   const sort = $('#sort').value;
-  let list = models.filter(m => !q || (m.name + ' ' + m.author + ' ' + (m.tags || []).join(' ')).toLowerCase().includes(q));
-  list.sort((a, b) => sort === 'view' ? b.view - a.view : sort === 'fav' ? b.favorite - a.favorite : sort === 'fork' ? (b.fork||0) - (a.fork||0) : (b.createdAt || '').localeCompare(a.createdAt || ''));
+  let list = models.map(m => ({ m, s: tokens.length ? searchScore(m, tokens) : 0 }))
+    .filter(x => x.s >= 0);
+  const bySort = (a, b) => sort === 'view' ? b.m.view - a.m.view
+    : sort === 'fav' ? b.m.favorite - a.m.favorite
+    : sort === 'fork' ? (b.m.fork || 0) - (a.m.fork || 0)
+    : (b.m.createdAt || '').localeCompare(a.m.createdAt || '');
+  list.sort((a, b) => (tokens.length && b.s !== a.s) ? b.s - a.s : bySort(a, b));
+  list = list.map(x => x.m);
   const grid = $('#grid');
   grid.innerHTML = '';
   $('#emptyMsg').hidden = list.length > 0;
-  $('#countMsg').textContent = `${list.length} 件のモデル`;
+  $('#countMsg').textContent = q ? `「${$('#search').value.trim()}」の検索結果 ${list.length} 件` : `${list.length} 件のモデル`;
   $('#moreBtn').hidden = list.length <= shown;
   for (const m of list.slice(0, shown)) {
-    const card = document.createElement('div');
+    const card = document.createElement('button');
     card.className = 'card';
+    const thumbBox = document.createElement('div');
+    thumbBox.className = 'thumb';
     let visual;
     if (m.thumb) {
       visual = document.createElement('img');
+      visual.alt = displayTitle(m);
+      visual.loading = 'lazy';
       fetch('data/' + m.thumb).then(r => r.text()).then(t => {
         const bin = atob(t.trim()); const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         visual.src = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
       }).catch(() => {});
-      visual.alt = m.name;
-      visual.loading = 'lazy';
     } else {
       visual = document.createElement('canvas');
-      visual.width = 440; visual.height = 340;
+      visual.width = 440; visual.height = 330;
     }
+    thumbBox.append(visual);
     const meta = document.createElement('div');
     meta.className = 'meta';
-    meta.innerHTML = `<div class="name"></div><div class="sub"></div>`;
-    meta.querySelector('.name').textContent = m.name;
-    meta.querySelector('.sub').textContent = `by ${m.author} ・ 👁 ${m.view} ・ ♥ ${m.favorite} ・ 🍴 ${m.fork||0}`;
-    card.append(visual, meta);
+    const title = displayTitle(m);
+    const origNote = title !== m.name && m.name && m.name !== 'voxelover' ? `（${m.name}）` : '';
+    meta.innerHTML = `<div class="name"></div><div class="sub"></div><div class="stats"></div>`;
+    meta.querySelector('.name').textContent = title;
+    meta.querySelector('.sub').textContent = `by ${authorLabel(m)}${origNote}`;
+    meta.querySelector('.stats').textContent =
+      `閲覧 ${m.view || 0} ・ お気に入り ${m.favorite || 0} ・ フォーク ${m.fork || 0}`;
+    card.append(thumbBox, meta);
     card.onclick = () => openViewer(structuredClone(m));
     grid.append(card);
-    if (!m.thumb) renderVoxels(visual, m.voxels || [], 0);
+    if (!m.thumb && m.voxels) renderVoxels(visual, m.voxels, 0);
   }
 }
 
@@ -93,22 +148,39 @@ async function ensureVoxels(model) {
 }
 
 async function openViewer(model) {
-  current = model; rot = 0;
+  current = model;
+  undoStack = []; redoStack = []; dirty = false;
+  updateUndoBtns();
   $('#viewerSection').hidden = false;
-  $('#viewerTitle').textContent = model.name;
-  $('#viewerMeta').textContent = `by ${model.author} ・ 読み込み中…`;
-  $('#viewerSection').scrollIntoView({ behavior: 'smooth' });
+  $('#viewerTitle').textContent = displayTitle(model);
+  $('#viewerMeta').textContent = `by ${authorLabel(model)} ・ 読み込み中…`;
+  $('#viewerSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
   await ensureVoxels(model);
   if (current !== model) return;
-  $('#viewerMeta').textContent = `by ${model.author} ・ ${model.voxels.length} voxels ・ 👁 ${model.view} ・ ♥ ${model.favorite} ・ 🍴 ${model.fork||0}`;
+  updateMeta();
   renderLineage(model);
-  drawViewer();
+  if (!view) view = new VoxelView($('#viewer'));
+  view.setVoxels(model.voxels);
+}
+function updateMeta() {
+  const m = current;
+  const orig = displayTitle(m) !== m.name && m.name ? ` ・ 元の名前: ${m.name}` : '';
+  $('#viewerMeta').innerHTML =
+    `by ${escapeHtml(authorLabel(m))}${escapeHtml(orig)}<br>` +
+    `<span class="stat">${m.voxels.length.toLocaleString()} ボクセル</span> ・ ` +
+    `<span class="stat">閲覧 ${m.view || 0}</span> ・ ` +
+    `<span class="stat">お気に入り ${m.favorite || 0}</span> ・ ` +
+    `<span class="stat">フォーク ${m.fork || 0}</span>` +
+    (dirty ? ' ・ <span class="stat">未保存の編集あり</span>' : '');
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 function modelById(id) { return models.find(m => m.id === id); }
 function lineageLink(id, label) {
   const t = modelById(id); if (!t) return null;
   const a = document.createElement('a'); a.href = '#viewerSection';
-  a.textContent = `${label}: ${t.name} (by ${t.author})`;
+  a.textContent = `${label}: ${displayTitle(t)} (by ${authorLabel(t)})`;
   a.onclick = e => { e.preventDefault(); openViewer(structuredClone(t)); };
   return a;
 }
@@ -119,58 +191,186 @@ function renderLineage(model) {
   if (model.forkOf) parts.push(lineageLink(model.forkOf, 'Ancestor'));
   else if (model.ancestorPrivate) { const sp = document.createElement('span'); sp.textContent = 'Ancestor: 非公開の祖先'; parts.push(sp); }
   for (const cid of (model.children || [])) parts.push(lineageLink(cid, 'Derivation'));
-  parts.filter(Boolean).forEach((node, i) => { if (i) el.append(document.createElement('br')); el.append(node); });
-  if (!parts.filter(Boolean).length) el.textContent = '系譜: なし（オリジナル）';
+  const nodes = parts.filter(Boolean);
+  nodes.forEach((node, i) => { if (i) el.append(document.createElement('br')); el.append(node); });
+  if (!nodes.length) el.textContent = '系譜: なし（オリジナル）';
 }
+
+$('#closeViewer').onclick = () => { $('#viewerSection').hidden = true; current = null; };
+$('#fitBtn').onclick = () => { if (view) { view.fit(); view.draw(); } };
 $('#forkBtn').onclick = () => {
   if (!current || !current.voxels) return;
   const fork = { ...structuredClone(current), id: 'fork-' + Date.now(),
-    name: current.name + ' のフォーク', author: 'you', view: 0, favorite: 0, fork: 0,
+    name: displayTitle(current) + ' のフォーク', author: 'you', view: 0, favorite: 0, fork: 0,
     forkOf: current.id && !String(current.id).startsWith('mine-') ? current.id : null,
     originalOf: current.originalOf || (current.forkOf ? null : current.id),
     children: [], thumb: null, voxelsFile: null, source: 'fork',
     createdAt: new Date().toISOString() };
   openViewer(fork);
-  alert('フォークしました。編集して「ギャラリーに保存」で系譜を引き継いで保存できます');
 };
-function drawViewer() { hits = renderVoxels($('#viewer'), current.voxels, rot); }
-
-$('#rotateBtn').onclick = () => { rot = (rot + 1) % 4; drawViewer(); };
 $('#downloadBtn').onclick = () => {
+  if (!current) return;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(voxelsToSTL(current.voxels));
-  a.download = (current.name || 'voxel') + '.stl';
+  a.download = (displayTitle(current) || 'voxel') + '.stl';
   a.click();
 };
 $('#saveBtn').onclick = () => {
+  if (!current) return;
   const mine = JSON.parse(localStorage.getItem('vc-my-models') || '[]');
-  mine.unshift({ ...current, id: 'mine-' + Date.now(), createdAt: new Date().toISOString(), source: 'generated' });
-  localStorage.setItem('vc-my-models', JSON.stringify(mine));
+  mine.unshift({ ...current, id: 'mine-' + Date.now(), createdAt: new Date().toISOString(),
+    voxelCount: current.voxels.length, source: current.source || 'generated' });
+  try {
+    localStorage.setItem('vc-my-models', JSON.stringify(mine));
+  } catch (e) {
+    alert('保存容量を超えました。大きなモデルはSTL書き出しで保存してください。');
+    return;
+  }
+  dirty = false; updateMeta();
   loadModels();
   alert('ギャラリーに保存しました（このブラウザ内）');
 };
 
-// Simple editing: click adds on top of the front-most voxel under cursor, right-click removes it.
-$('#viewer').addEventListener('click', e => editAt(e, false));
-$('#viewer').addEventListener('contextmenu', e => { e.preventDefault(); editAt(e, true); });
-function editAt(e, remove) {
-  if (!current) return;
-  const rect = e.target.getBoundingClientRect();
-  const mx = (e.clientX - rect.left) * (e.target.width / rect.width);
-  const my = (e.clientY - rect.top) * (e.target.height / rect.height);
-  let best = null, bestD = 1e9;
-  for (const h of hits) {
-    const d = (h.cx - mx) ** 2 + (h.cy - my) ** 2;
-    if (d < bestD) { bestD = d; best = h; }
+// ---- Editor: tools, palette, undo/redo, touch ----
+const PALETTE_COLORS = ['#e74c3c', '#f39c12', '#f1c40f', '#27ae60', '#1abc9c', '#3498db',
+  '#9b59b6', '#e91e63', '#ff9fb6', '#ecf0f1', '#95a5a6', '#2c3e50', '#8d6e63', '#22252d'];
+function buildPalette() {
+  const box = $('#palette');
+  for (const c of PALETTE_COLORS) {
+    const b = document.createElement('button');
+    b.style.background = c;
+    b.title = c;
+    if (c === paintColor) b.classList.add('active');
+    b.onclick = () => {
+      paintColor = c;
+      box.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+      if (tool === 'orbit') setTool('paint');
+    };
+    box.append(b);
   }
-  if (!best || bestD > (best.s * 1.4) ** 2) return;
-  const [x, y, z] = current.voxels[best.idx];
-  if (remove) current.voxels.splice(best.idx, 1);
-  else if (!current.voxels.some(p => p[0] === x && p[1] === y + 1 && p[2] === z))
-    current.voxels.push([x, y + 1, z, $('#colorPick').value]);
-  drawViewer();
+  const input = document.createElement('input');
+  input.type = 'color'; input.value = paintColor; input.title = '自由な色';
+  input.oninput = () => { paintColor = input.value; box.querySelectorAll('button').forEach(x => x.classList.remove('active')); };
+  box.append(input);
+}
+function setTool(t) {
+  tool = t;
+  document.querySelectorAll('#toolRow .tool').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
+  $('#canvasHint').textContent = t === 'orbit'
+    ? 'ドラッグで回転 ／ ホイール・ピンチで拡大'
+    : 'モデルをタップ／クリックして編集 ／ ドラッグで回転';
+  $('#viewer').style.cursor = t === 'orbit' ? 'grab' : 'crosshair';
+}
+document.querySelectorAll('#toolRow .tool').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+
+function applyEdit(op, record = true) {
+  // op: {type:'add'|'remove'|'paint', pos:[x,y,z], color, prev}
+  const v = current.voxels;
+  const i = v.findIndex(p => p[0] === op.pos[0] && p[1] === op.pos[1] && p[2] === op.pos[2]);
+  if (op.type === 'add' && i < 0) v.push([...op.pos, op.color]);
+  if (op.type === 'remove' && i >= 0) { op.prev = v[i][3]; v.splice(i, 1); }
+  if (op.type === 'paint' && i >= 0) { op.prev = v[i][3]; v[i][3] = op.color; }
+  if (record) { undoStack.push(op); redoStack = []; }
+  dirty = true;
+  updateUndoBtns(); updateMeta();
+  view.setVoxels(v, true);
+}
+function invert(op) {
+  if (op.type === 'add') return { type: 'remove', pos: op.pos };
+  if (op.type === 'remove') return { type: 'add', pos: op.pos, color: op.prev };
+  return { type: 'paint', pos: op.pos, color: op.prev };
+}
+function updateUndoBtns() {
+  $('#undoBtn').disabled = !undoStack.length;
+  $('#redoBtn').disabled = !redoStack.length;
+}
+$('#undoBtn').onclick = () => {
+  const op = undoStack.pop(); if (!op) return;
+  applyEdit(invert(op), false); redoStack.push(op); updateUndoBtns();
+};
+$('#redoBtn').onclick = () => {
+  const op = redoStack.pop(); if (!op) return;
+  applyEdit(op, false); undoStack.push(op); updateUndoBtns();
+};
+
+function editAt(px, py) {
+  if (!current || !view || tool === 'orbit') return;
+  const hit = view.pick(px, py);
+  if (!hit) return;
+  if (tool === 'erase') applyEdit({ type: 'remove', pos: hit.voxel });
+  else if (tool === 'paint') applyEdit({ type: 'paint', pos: hit.voxel, color: paintColor });
+  else if (tool === 'add') {
+    const pos = hit.voxel.map((v, i) => v + hit.normal[i]);
+    if (!current.voxels.some(p => p[0] === pos[0] && p[1] === pos[1] && p[2] === pos[2]))
+      applyEdit({ type: 'add', pos, color: paintColor });
+  }
 }
 
+// Pointer handling: drag = orbit, tap/click (small movement) = edit, pinch = zoom.
+(function initPointer() {
+  const cv = $('#viewer');
+  const pointers = new Map();
+  let moved = 0, lastPinch = 0;
+  cv.addEventListener('pointerdown', e => {
+    cv.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    moved = 0;
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId) || !view) return;
+    const prev = pointers.get(e.pointerId);
+    const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (lastPinch) {
+        view.dist = clampDist(view.dist * lastPinch / d);
+        const scale = view.dist / cv.clientHeight * 0.7; // two-finger pan
+        view.panX += dx * scale;
+        view.panY -= dy * scale;
+        view.draw();
+      }
+      lastPinch = d; moved += 10;
+      return;
+    }
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (moved > 4) {
+      if (e.buttons === 2 || e.buttons === 4 || e.shiftKey) {
+        // Pan: right/middle-drag or shift-drag, in screen space.
+        const scale = view.dist / cv.clientHeight * 1.4;
+        view.panX += dx * scale;
+        view.panY -= dy * scale;
+      } else {
+        view.yaw += dx * 0.008;
+        view.pitch = Math.max(-1.45, Math.min(1.45, view.pitch + dy * 0.008));
+      }
+      view.draw();
+    }
+  });
+  const end = e => {
+    const wasTap = pointers.size === 1 && moved <= 4;
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) lastPinch = 0;
+    if (wasTap && e.type === 'pointerup') {
+      const rect = cv.getBoundingClientRect();
+      editAt(e.clientX - rect.left, e.clientY - rect.top);
+    }
+  };
+  cv.addEventListener('pointerup', end);
+  cv.addEventListener('pointercancel', end);
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (!view) return;
+    view.dist = clampDist(view.dist * (e.deltaY > 0 ? 1.1 : 0.9));
+    view.draw();
+  }, { passive: false });
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  window.addEventListener('resize', () => { if (view && current) view.draw(); });
+  function clampDist(d) { return Math.max(view.radius * 1.2, Math.min(view.radius * 12, d)); }
+})();
+
+// ---- Generation ----
 function generate(prompt) {
   const key = 'text:' + prompt.trim().toLowerCase();
   const cache = genCache();
@@ -178,19 +378,24 @@ function generate(prompt) {
   if (!spendCredit()) { alert('本日の無料生成枠を使い切りました。明日またどうぞ。'); return null; }
   const voxels = generateFromText(prompt);
   cache[key] = voxels;
-  localStorage.setItem('vc-gen-cache', JSON.stringify(cache));
+  try { localStorage.setItem('vc-gen-cache', JSON.stringify(cache)); } catch (e) { /* cache is optional */ }
   return { voxels, cached: false };
 }
-
 $('#genBtn').onclick = () => {
   const prompt = $('#prompt').value.trim();
   if (!prompt) return;
   const r = generate(prompt);
   if (!r) return;
-  openViewer({ id: 'gen-' + Date.now(), name: prompt, author: 'you', tags: ['generated'], view: 0, favorite: 0, voxels: r.voxels });
+  openViewer({ id: 'gen-' + Date.now(), name: prompt, author: 'you', tags: ['generated'],
+    view: 0, favorite: 0, fork: 0, voxels: structuredClone(r.voxels) });
 };
 $('#prompt').addEventListener('keydown', e => { if (e.key === 'Enter') $('#genBtn').click(); });
-
+for (const word of ['ねこ', 'ペンギン', 'ロケット', '城', 'うさぎ', '雪だるま', '飛行機', '花']) {
+  const b = document.createElement('button');
+  b.textContent = word;
+  b.onclick = () => { $('#prompt').value = word; $('#genBtn').click(); };
+  $('#promptChips').append(b);
+}
 $('#imgInput').addEventListener('change', e => {
   const file = e.target.files[0];
   if (!file) return;
@@ -201,7 +406,9 @@ $('#imgInput').addEventListener('change', e => {
     const ctx = cv.getContext('2d');
     ctx.drawImage(img, 0, 0);
     const voxels = generateFromImageData(ctx.getImageData(0, 0, img.width, img.height));
-    openViewer({ id: 'img-' + Date.now(), name: file.name.replace(/\.[^.]+$/, ''), author: 'you', tags: ['image'], view: 0, favorite: 0, voxels });
+    if (!voxels.length) { alert('モデルを作れませんでした。別の画像で試してください。'); return; }
+    openViewer({ id: 'img-' + Date.now(), name: file.name.replace(/\.[^.]+$/, ''), author: 'you',
+      tags: ['image'], view: 0, favorite: 0, fork: 0, voxels });
   };
   img.src = URL.createObjectURL(file);
 });
@@ -210,4 +417,5 @@ $('#search').addEventListener('input', () => { shown = PAGE; renderGallery(); })
 $('#sort').addEventListener('change', () => { shown = PAGE; renderGallery(); });
 $('#moreBtn').onclick = () => { shown += PAGE; renderGallery(); };
 $('#creditCount').textContent = creditState().left;
+buildPalette();
 loadModels();
