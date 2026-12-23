@@ -19,8 +19,7 @@ const ICON = {
   cube: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 21 7.5v9L12 21.5 3 16.5v-9Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M3 7.5 12 12.5 21 7.5M12 12.5v9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
 };
 function statIcons(m) {
-  return `<span class="statIco" title="view">${ICON.view}${m.view || 0}</span>` +
-    `<span class="statIco" title="like">${ICON.like}${m.favorite || 0}</span>` +
+  return `<span class="statIco" title="like">${ICON.like}${m.favorite || 0}</span>` +
     `<span class="statIco" title="fork">${ICON.fork}${m.fork || 0}</span>`;
 }
 function toast(msg) {
@@ -35,7 +34,7 @@ function thumbURL(m) {
         const bin = atob((await r.text()).trim());
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+        return URL.createObjectURL(new Blob([bytes], { type: 'image/webp' }));
       }
       return URL.createObjectURL(await r.blob());
     }).catch(() => null));
@@ -144,8 +143,6 @@ function renderGallery() {
   const grid = $('#grid');
   grid.innerHTML = '';
   $('#emptyMsg').hidden = list.length > 0;
-  $('#countMsg').textContent = (activeTag ? `タグ「${activeTag}」・` : '') +
-    (q ? `「${$('#search').value.trim()}」の検索結果 ${list.length} 件` : `${list.length} 件のモデル`);
   $('#moreBtn').hidden = list.length <= shown;
   let rankPos = 0;
   for (const m of list.slice(0, shown)) {
@@ -170,13 +167,11 @@ function renderGallery() {
     const title = displayTitle(m);
     const author = authorLabel(m);
     const showAuthor = author !== title && author !== 'unknown author';
-    meta.innerHTML = `<div class="nameRow"><span class="avatar"></span><span class="name"></span></div><div class="stats"></div>`;
-    const av = meta.querySelector('.avatar');
-    av.textContent = (showAuthor ? author : title).slice(0, 1).toUpperCase();
-    av.title = showAuthor ? `created by ${author}` : title;
+    meta.innerHTML = `<div class="name"></div><div class="stats"></div>`;
     meta.querySelector('.name').textContent = title;
-    meta.querySelector('.name').title = showAuthor ? `${title} — created by ${author}` : title;
-    meta.querySelector('.stats').innerHTML = statIcons(m);
+    meta.querySelector('.name').title = showAuthor ? `${title} — ${author}` : title;
+    meta.querySelector('.stats').innerHTML =
+      (showAuthor ? `<span class="byline">${escapeHtml(author)}</span>` : '') + statIcons(m);
     if (sort === 'rank' && !q && !activeTag && rankPos <= 10) {
       const badge = document.createElement('span');
       badge.className = 'rankBadge'; badge.textContent = rankPos;
@@ -216,7 +211,7 @@ async function openViewer(model) {
   updateUndoBtns();
   $('#viewerSection').hidden = false;
   $('#viewerTitle').textContent = displayTitle(model);
-  $('#viewerMeta').textContent = `created by ${authorLabel(model)} ・ loading...`;
+  $('#viewerMeta').textContent = '…';
   if (!SINGLE_ID) $('#viewerSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
   await ensureVoxels(model);
   if (current !== model) return;
@@ -230,13 +225,10 @@ async function openViewer(model) {
 function updateMeta() {
   const m = current;
   const author = authorLabel(m);
-  const who = author !== displayTitle(m) && author !== 'unknown author'
-    ? `<span class="avatar big">${escapeHtml(author.slice(0, 1).toUpperCase())}</span> ${escapeHtml(author)}` : '';
+  const who = author !== displayTitle(m) && author !== 'unknown author' ? escapeHtml(author) : '';
   $('#viewerMeta').innerHTML =
-    (who ? who + '<br>' : '') +
-    `<span class="statIco" title="voxels">${ICON.cube}${m.voxels.length.toLocaleString()}</span>` +
-    statIcons(m) +
-    (dirty ? ' <span class="dirtyDot" title="未保存の編集あり">●</span>' : '');
+    (who ? `<span class="byline">${who}</span>` : '') + statIcons(m) +
+    (dirty ? ' <span class="dirtyDot" title="未保存">●</span>' : '');
 }
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -245,7 +237,7 @@ function modelById(id) { return models.find(m => m.id === id); }
 function lineageLink(id, label) {
   const t = modelById(id); if (!t) return null;
   const a = document.createElement('a'); a.href = modelPageURL(t.id);
-  a.textContent = `${label}: ${displayTitle(t)}`;
+  a.textContent = `${label} · ${displayTitle(t)}`;
   return a;
 }
 function familyOf(model) {
@@ -277,7 +269,7 @@ function renderLineage(model) {
   const parts = [];
   if (model.originalOf && model.originalOf !== model.forkOf) parts.push(lineageLink(model.originalOf, 'original'));
   if (model.forkOf) parts.push(lineageLink(model.forkOf, 'parent'));
-  else if (model.ancestorPrivate) { const sp = document.createElement('span'); sp.textContent = 'parent: private'; parts.push(sp); }
+  else if (model.ancestorPrivate) { const sp = document.createElement('span'); sp.textContent = 'parent · private'; parts.push(sp); }
   const kids = (model.children || []).length;
   if (kids) { const sp = document.createElement('span'); sp.innerHTML = `${ICON.fork} ${kids}`; sp.className = 'statIco'; parts.push(sp); }
   parts.filter(Boolean).forEach((node, i) => { if (i) el.append(' · '); el.append(node); });
@@ -291,7 +283,7 @@ function renderTree(model) {
   wrap.hidden = false;
   box.innerHTML = '';
   if (nodes.size === 1 && !hasPrivateRoot) {
-    box.innerHTML = '<div class="treeEmpty">まだフォークされていません。最初のフォークを作ろう。</div>';
+    box.innerHTML = '<div class="treeEmpty">—</div>';
     return;
   }
   // Tidy layout: leaves get sequential x, parents center over children.
@@ -333,7 +325,7 @@ function renderTree(model) {
     const priv = document.createElement('div');
     priv.className = 'treeNode privateNode';
     priv.style.left = rp.x + 'px'; priv.style.top = '8px'; priv.style.height = NH + 'px';
-    priv.innerHTML = '<div class="tnThumb">?</div><div class="tnMeta"><div class="tnName">private ancestor</div><div class="tnSub">非公開の祖先</div></div>';
+    priv.innerHTML = '<div class="tnThumb">?</div><div class="tnMeta"><div class="tnName">private</div></div>';
     inner.append(priv);
   }
   for (const [id, n] of nodes) {
@@ -352,12 +344,11 @@ function renderTree(model) {
     node.title = `${displayTitle(m)} — created by ${authorLabel(m)}`;
     const isOriginal = model.originalOf === id || (!m.forkOf && !m.ancestorPrivate && id === root.id);
     node.innerHTML = `<div class="tnThumb"></div>` +
-      (id === model.id ? '<span class="tnBadge here">you are here</span>'
+      (id === model.id ? '<span class="tnBadge here">here</span>'
         : isOriginal ? '<span class="tnBadge">original</span>' : '') +
       `<div class="tnMeta"><div class="tnName"></div><div class="tnSub"></div></div>`;
     node.querySelector('.tnName').textContent = displayTitle(m);
-    node.querySelector('.tnSub').innerHTML =
-      `${escapeHtml(authorLabel(m))} <span class="statIco">${ICON.fork}${m.fork || 0}</span>`;
+    node.querySelector('.tnSub').innerHTML = `<span class="statIco">${ICON.fork}${m.fork || 0}</span>`;
     const thumbBox = node.querySelector('.tnThumb');
     if (m.thumb) {
       const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy';
@@ -402,7 +393,7 @@ function updateStlDims() {
   if (!current || !current.voxels) return;
   const sizeMm = parseInt($('#stlSize').value, 10);
   const [w, h, d] = modelSizeMm(current.voxels, sizeMm);
-  $('#stlDims').textContent = `実寸目安: 幅 ${w}mm × 高さ ${h}mm × 奥行き ${d}mm`;
+  $('#stlDims').textContent = `${w} × ${h} × ${d} mm`;
 }
 $('#stlSize').addEventListener('change', updateStlDims);
 // Palette PNG (old exporter style): power-of-two grid, one texel per color.
@@ -593,9 +584,6 @@ function buildPalette() {
 function setTool(t) {
   tool = t;
   document.querySelectorAll('#toolRow .tool').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
-  $('#canvasHint').textContent = t === 'orbit'
-    ? 'ドラッグで回転 ／ ホイール・ピンチで拡大'
-    : 'モデルをタップ／クリックして編集 ／ ドラッグで回転';
   $('#viewer').style.cursor = t === 'orbit' ? 'grab' : 'crosshair';
 }
 document.querySelectorAll('#toolRow .tool').forEach(b => b.onclick = () => setTool(b.dataset.tool));

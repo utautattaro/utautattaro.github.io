@@ -1,171 +1,154 @@
-/* Old VOXELCANVAS taste (vcssr / New Age theme): white base, purple-red hero,
-   yellow #fdcc52 accent, thin headings, Arial Black nav, small-radius cards. */
+/* VOXELCANVAS — quiet frame, work first.
+   Brand: white ground, purple-red hero (old site), yellow #fdcc52 used
+   only where it means something (create / fork / current). No uniform
+   cards, no pill everything, no emoji icons, text kept to the minimum. */
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;font-family:'Source Sans Pro',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Hiragino Sans','Noto Sans JP',sans-serif;background:#fff;color:#222;font-size:16px;word-spacing:1px}
-header{display:flex;align-items:center;gap:16px;padding:8px 18px;background:rgba(255,255,255,.95);border-bottom:1px solid #e5e5e5;position:sticky;top:0;z-index:20}
-.logo{display:flex;align-items:center;flex:none}
-.logo img{width:200px;height:46px;object-fit:contain}
-nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;font-family:'Arial Black',Arial,sans-serif}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Hiragino Sans','Noto Sans JP',sans-serif;background:#fff;color:#1c1c1c;font-size:15px;line-height:1.5}
+a{color:inherit}
+button{font-family:inherit;cursor:pointer;background:none;border:0;color:inherit;padding:0}
+button:disabled{opacity:.35;cursor:default}
+:focus-visible{outline:2px solid #1c1c1c;outline-offset:2px}
+
+/* header */
+header{display:flex;align-items:center;gap:20px;padding:12px 20px;background:#fff;position:sticky;top:0;z-index:20}
+.logo{display:flex;align-items:center;gap:8px;text-decoration:none;flex:none}
+.logoMark{width:26px;height:22px;shape-rendering:crispEdges}
+.logoText{font-family:'Arial Black',Arial,sans-serif;font-size:16px;letter-spacing:.02em}
+nav{display:flex;gap:18px;min-width:0;overflow-x:auto;scrollbar-width:none}
 nav::-webkit-scrollbar{display:none}
-nav a{color:#222;text-decoration:none;padding:7px 10px;white-space:nowrap;font-size:14px}
-nav a:hover{color:#fcbd20;text-decoration:underline}
-.credits{margin-left:auto;flex:none;background:#fdcc52;color:#222;padding:5px 13px;border-radius:999px;font-weight:700;white-space:nowrap;font-family:'Arial Black',Arial,sans-serif;font-size:14px}
-.hero{text-align:center;padding:84px 18px 64px;color:#fff;background:linear-gradient(to left,#874da2,#c43a30)}
-.heroLogo{width:min(520px,86vw);height:auto}
-.hero h1{font-size:clamp(26px,5vw,50px);font-weight:200;letter-spacing:1px;margin:18px 0 12px;line-height:1.3}
-.heroDesc{font-style:italic;color:rgba(255,255,255,.88);max-width:640px;margin:0 auto 8px;line-height:1.6;font-size:18px}
-.heroNote{color:rgba(255,255,255,.85);max-width:640px;margin:0 auto 24px;line-height:1.7;font-size:15px}
-.genbox{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;max-width:760px;margin:0 auto}
-.genbox input[type=text]{flex:1 1 260px;min-width:0;padding:13px 18px;border-radius:300px;border:1px solid rgba(255,255,255,.6);background:rgba(255,255,255,.95);color:#222;font-size:16px;font-family:inherit}
-button,.upload{padding:11px 22px;border-radius:300px;border:1px solid #ddd;background:#fff;color:#222;font-weight:700;cursor:pointer;font-size:13px;letter-spacing:2px;text-transform:uppercase;font-family:inherit}
-button:hover,.upload:hover{background:#fdcc52;border-color:#fdcc52}
-button.primary{background:transparent;border:1px solid #fff;color:#fff}
-button.primary:hover{background:#fdcc52;border-color:#fdcc52;color:#222}
-button.ghost{background:#fff;border:1px solid #ccc}
-button:disabled{opacity:.4;cursor:default}
-.chips{display:flex;gap:7px;justify-content:center;flex-wrap:wrap;margin:16px auto 4px;max-width:680px}
-.chips button{padding:6px 14px;font-size:13px;letter-spacing:0;text-transform:none;background:transparent;border:1px solid rgba(255,255,255,.65);color:#fff;font-weight:600}
-.chips button:hover{background:#fdcc52;color:#222;border-color:#fdcc52}
-.hint{color:#777;font-size:13px;line-height:1.6}
-.hero .hint{color:rgba(255,255,255,.8)}
-main{max-width:1140px;margin:0 auto;padding:10px 18px}
-section{margin-bottom:64px;scroll-margin-top:70px;padding-top:36px}
-h2{font-weight:100;font-size:clamp(32px,5vw,50px);letter-spacing:1px;margin:0 0 22px;color:#222}
-.viewerHead{display:flex;align-items:flex-start;gap:10px}
-.viewerHead h2{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.3;font-size:clamp(26px,4vw,40px)}
-#closeViewer{flex:none;padding:8px 14px}
-.viewerWrap{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:22px;align-items:start}
-.canvasBox{position:relative;background:#f7f7f7;border:1px solid #e0e0e0;border-radius:4px;overflow:hidden}
-#viewer{display:block;width:100%;height:min(62vh,560px);min-height:320px;touch-action:none;cursor:grab}
+nav a{color:#555;text-decoration:none;white-space:nowrap;font-size:14px}
+nav a:hover{color:#1c1c1c}
+.credits{margin-left:auto;flex:none;color:#888;font-size:13px;font-variant-numeric:tabular-nums}
+.credits::before{content:"";display:inline-block;width:7px;height:7px;background:#fdcc52;margin-right:6px;vertical-align:1px}
+
+/* hero: the one brand-colour surface */
+.hero{text-align:center;padding:56px 20px 48px;color:#fff;background:linear-gradient(to left,#874da2,#c43a30)}
+.heroLogo{display:flex;align-items:center;justify-content:center;gap:14px;font-family:'Arial Black',Arial,sans-serif;font-size:clamp(28px,6vw,52px);letter-spacing:.02em}
+.logoMark.big{width:clamp(44px,9vw,80px);height:auto}
+.hero h1{font-size:17px;font-weight:400;letter-spacing:.04em;margin:20px 0 28px;color:rgba(255,255,255,.92)}
+.genbox{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;max-width:640px;margin:0 auto}
+.genbox input[type=text]{flex:1 1 240px;min-width:0;padding:12px 16px;border:0;border-radius:8px;background:#fff;color:#1c1c1c;font-size:16px;font-family:inherit}
+.genbox button,.genbox .upload{padding:12px 20px;border-radius:8px;font-size:14px;font-weight:700}
+#genBtn{background:#fdcc52;color:#1c1c1c}
+#genBtn:hover{background:#fcbd20}
+.upload{border:1px solid rgba(255,255,255,.55);color:#fff;cursor:pointer}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:18px auto 0;max-width:640px}
+.chips button{color:rgba(255,255,255,.9);font-size:13px;padding:4px 2px}
+.chips button:hover{color:#fff;text-decoration:underline}
+.promptChip{display:inline-flex;flex-direction:column;align-items:center;gap:2px}
+.promptChip canvas{width:56px;height:42px}
+.promptChip span{font-size:12px}
+
+/* layout */
+main{max-width:1120px;margin:0 auto;padding:0 20px}
+section{padding:40px 0 8px;scroll-margin-top:64px}
+h2{font-size:20px;font-weight:700;letter-spacing:.01em;margin:0 0 20px}
+.hint{color:#999;font-size:12.5px}
+
+/* gallery: thumbnails are the page */
+.filters{display:flex;gap:16px;align-items:baseline;margin-bottom:8px}
+.filters input{flex:1;min-width:0;border:0;border-bottom:1px solid #ddd;padding:8px 2px;font-size:15px;font-family:inherit;background:none;color:inherit}
+.filters input:focus{outline:none;border-bottom-color:#1c1c1c}
+.filters select{border:0;background:none;font-size:14px;color:#555;font-family:inherit;padding:8px 0}
+.tagChips{justify-content:flex-start;margin:6px 0 20px;max-width:none}
+.tagChips button{color:#777;font-size:13px;display:inline-flex;align-items:center;gap:6px;padding:2px 0}
+.tagChips button:hover,.tagChips button.active{color:#1c1c1c;text-decoration:underline}
+.tagChip img{width:36px;height:27px;object-fit:contain;background:#f7f7f5}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:32px 20px}
+.card{position:relative;text-align:left;display:block;width:100%}
+.card .thumb{aspect-ratio:4/3;background:#f7f7f5;overflow:hidden}
+.card img,.card canvas{width:100%;height:100%;display:block;object-fit:contain}
+.card:hover .name{text-decoration:underline}
+.rankBadge{position:absolute;top:10px;left:12px;z-index:2;font-family:'Arial Black',Arial,sans-serif;font-size:15px;color:#1c1c1c}
+.card .meta{padding:10px 2px 0}
+.card .name{font-weight:600;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .stats{color:#999;font-size:12.5px;margin-top:3px;display:flex;align-items:center;gap:12px}
+.byline{color:#777}
+.statIco{display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
+.statIco svg{width:14px;height:14px;flex:none}
+#moreBtn{display:block;margin:40px auto 8px;color:#555;font-size:14px}
+#moreBtn:hover{color:#1c1c1c;text-decoration:underline}
+.skeleton{aspect-ratio:4/3;background:#f2f2f0}
+.emptyState{text-align:center;padding:56px 16px;color:#999}
+
+/* viewer / single page */
+body.single .hero{display:none}
+.viewerHead{display:flex;align-items:baseline;gap:12px}
+.viewerHead h2{flex:1;min-width:0;overflow-wrap:anywhere;font-size:24px;margin-bottom:6px}
+#closeViewer{flex:none;color:#999;font-size:18px;padding:4px 8px}
+.viewerWrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:36px;align-items:start}
+.canvasBox{background:#f7f7f5}
+#viewer{display:block;width:100%;height:min(64vh,580px);min-height:320px;touch-action:none;cursor:grab}
 #viewer:active{cursor:grabbing}
-.canvasHint{position:absolute;left:10px;bottom:9px;background:rgba(34,34,34,.72);color:#fff;font-size:12px;padding:5px 10px;border-radius:999px;pointer-events:none}
-.viewerSide{min-width:0}
-.viewerSide button.primary{background:#fdcc52;border-color:#fdcc52;color:#222}
-.viewerSide button.primary:hover{background:#fcbd20}
-.metaLine{margin:2px 0 8px;color:#444;line-height:1.65;overflow-wrap:anywhere}
-.metaLine .stat{white-space:nowrap}
-.lineage{font-size:14px;line-height:1.9;color:#777;margin-bottom:14px;overflow-wrap:anywhere}
+.metaLine{margin:0 0 4px;color:#999;font-size:13px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.lineage{font-size:13px;color:#999;margin-bottom:20px;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
 .lineage a{color:#874da2;text-decoration:none}
 .lineage a:hover{text-decoration:underline}
-.toolGroup{background:#fff;border:1px solid #e0e0e0;border-radius:4px;padding:14px;margin-bottom:14px}
-.toolLabel{font-size:12px;font-weight:700;color:#888;letter-spacing:2px;text-transform:uppercase;margin-bottom:10px}
-.btnRow{display:flex;gap:7px;flex-wrap:wrap}
-.btnRow button{flex:1 1 auto;padding:10px 12px;font-size:13px;white-space:nowrap;border-radius:4px;letter-spacing:1px}
-.btnRow .tool.active{background:#fdcc52;border-color:#fdcc52}
-.palette{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}
-.palette button{width:34px;height:34px;padding:0;border-radius:4px;border:2px solid #ddd;flex:none}
-.palette button.active{border-color:#222;box-shadow:0 0 0 2px #fdcc52}
-.palette input[type=color]{width:34px;height:34px;padding:2px;border-radius:4px;border:2px dashed #bbb;background:#fff;cursor:pointer}
-.actions{margin-bottom:12px}
-.actions button{border-radius:300px}
-.filters{display:flex;gap:8px;margin-bottom:12px}
-.filters input,.filters select{padding:11px 14px;border-radius:4px;border:1px solid #ccc;background:lightgray;color:#222;font-size:15px;min-width:0;font-family:inherit}
-.filters select{background:#fff}
-.filters input{flex:1}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
-.card{position:relative;background:#fff;border:1px solid #e3e3e3;border-radius:4px;overflow:hidden;cursor:pointer;text-align:left;padding:0;font-weight:400;letter-spacing:0;text-transform:none;transition:border-color .2s}
-.card:hover{background:#fff;border-color:#fdcc52}
-.card .thumb{aspect-ratio:4/3;background:#f4f4f4;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.card img,.card canvas{width:100%;height:100%;display:block;object-fit:contain;transition:transform .5s}
-.card:hover img{transform:scale(1.5)}
-.rankBadge{position:absolute;top:8px;left:8px;z-index:2;width:30px;height:30px;border-radius:50%;background:#fdcc52;color:#222;font-weight:800;display:flex;align-items:center;justify-content:center;font-family:'Arial Black',Arial,sans-serif;font-size:14px}
-.card .meta{padding:10px 12px 12px}
-.card .name{font-weight:600;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#222}
-.card .sub{color:#888;font-size:12px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.card .stats{color:#999;font-size:12px;margin-top:3px}
-#moreBtn{display:block;margin:28px auto;color:#555;border:0;background:none;font-size:16px;letter-spacing:0;text-transform:none}
-#moreBtn:hover{background:none;color:#fcbd20;text-decoration:underline}
-#about{background:#ccc;margin-left:-18px;margin-right:-18px;padding:48px 28px}
-#about p{color:#333;line-height:1.85;font-size:17px;max-width:860px}
-#about a{color:#874da2}
-footer{display:flex;gap:22px;flex-wrap:wrap;justify-content:center;background:#222;color:#eee;padding:28px 16px;font-size:13px;min-height:80px;align-items:center}
-.tagChips{justify-content:flex-start;margin:0 0 12px}
-.tagChips button{background:#fff;border:1px solid #ccc;color:#444}
-.tagChips button:hover,.tagChips button.active{background:#fdcc52;color:#222;border-color:#fdcc52}
-.checkRow{display:flex;align-items:center;gap:8px;color:#444;font-size:14px;margin:10px 0;cursor:pointer}
-.checkRow input{width:17px;height:17px;accent-color:#fdcc52}
-.btnRow select{flex:1;padding:10px 12px;border-radius:4px;border:1px solid #ccc;background:#fff;color:#222;font-size:14px;font-family:inherit}
-.skeleton{aspect-ratio:4/3.6;border-radius:4px;background:linear-gradient(100deg,#eee 40%,#f7f7f7 50%,#eee 60%);background-size:200% 100%;animation:shimmer 1.3s infinite}
-@keyframes shimmer{to{background-position:-200% 0}}
-.emptyState{text-align:center;padding:44px 16px;border:1px dashed #bbb;border-radius:4px;color:#555}
-.card:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #fdcc52;outline-offset:2px}
-@media (max-width:760px){
-  header{gap:8px;padding:7px 12px}
-  .logo img{width:150px;height:35px}
-  nav a{padding:6px 7px;font-size:13px}
-  .credits{padding:4px 10px;font-size:13px}
-  .hero{padding:56px 14px 44px}
-  .genbox input[type=text]{flex-basis:100%}
-  .genbox button,.genbox .upload{flex:1;text-align:center}
-  .viewerWrap{grid-template-columns:minmax(0,1fr)}
-  #viewer{height:52vh;min-height:300px}
-  .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:11px}
-  main{padding:6px 12px}
-  #about{margin-left:-12px;margin-right:-12px;padding:36px 18px}
-}
-@media (max-width:400px){
-  .logo img{width:120px;height:28px}
-  .grid{grid-template-columns:1fr 1fr}
-}
+.dirtyDot{color:#c43a30;font-size:10px}
+.toolGroup{border-top:1px solid #eee;padding:16px 0}
+.btnRow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btnRow button{padding:9px 14px;border-radius:8px;background:#f4f4f2;font-size:14px}
+.btnRow button:hover{background:#ececea}
+.btnRow .tool{font-size:16px;min-width:44px}
+.btnRow .tool.active{background:#1c1c1c;color:#fff}
+.palette{display:flex;gap:5px;flex-wrap:wrap;margin:14px 0 4px}
+.palette button{width:28px;height:28px;border-radius:4px;border:1px solid rgba(0,0,0,.08);padding:0}
+.palette button.active{box-shadow:0 0 0 2px #fff,0 0 0 4px #1c1c1c}
+.palette input[type=color]{width:28px;height:28px;padding:0;border:1px dashed #ccc;border-radius:4px;background:#fff;cursor:pointer}
+.actions{margin:4px 0 8px}
+.actions button{display:inline-flex;align-items:center;justify-content:center;padding:11px 18px;border-radius:8px;background:#f4f4f2}
+.actions button svg{width:18px;height:18px}
+#forkBtn{background:#fdcc52;color:#1c1c1c;font-weight:800;letter-spacing:.06em;flex:1}
+#forkBtn:hover{background:#fcbd20}
+.btnRow select{flex:1;padding:9px 10px;border-radius:8px;border:1px solid #e2e2e0;background:#fff;font-size:14px;font-family:inherit;color:inherit}
+.checkRow{display:inline-flex;align-items:center;gap:7px;color:#555;font-size:13.5px;margin:12px 18px 0 0;cursor:pointer}
+.checkRow input{width:16px;height:16px;accent-color:#1c1c1c}
+#stlDims{margin:10px 0 12px}
 
-/* ---- Phase 3: single model page, fork tree, toast, header fix ---- */
-header{gap:10px}
-nav{min-width:0;flex:1 1 auto}
-.credits{margin-left:0}
-body.single .hero{display:none}
-body.single main{padding-top:6px}
-body.single #viewerSection{padding-top:22px;margin-bottom:40px}
-body.single #viewer{height:min(68vh,620px)}
-.logoText{font-family:'Arial Black',Arial,sans-serif;font-size:19px;letter-spacing:.5px;color:#222;white-space:nowrap}
-.treeTitle{font-weight:200;font-size:30px;letter-spacing:1px;margin:34px 0 4px}
-.treeHint{margin:0 0 12px}
-.lineageTree{overflow-x:auto;overflow-y:hidden;border:1px solid #e3e3e3;border-radius:4px;background:linear-gradient(#fbfbfb,#f4f4f4);padding:8px 4px;-webkit-overflow-scrolling:touch}
+/* fork tree */
+#lineageTreeWrap{margin-top:36px}
+.lineageTree{overflow-x:auto;overflow-y:hidden;padding:4px 0;-webkit-overflow-scrolling:touch}
 .treeInner{position:relative;margin:0 auto;transform-origin:top left}
 .treeInner svg{position:absolute;left:0;top:0;overflow:visible}
-.treeEdge{fill:none;stroke:#c9c9c9;stroke-width:2}
-.treeEdge.onPath{stroke:#874da2;stroke-width:3.5}
-.treeNode{position:absolute;width:132px;padding:0;border:1px solid #ddd;border-radius:4px;background:#fff;text-align:left;letter-spacing:0;text-transform:none;font-weight:400;overflow:hidden;cursor:pointer}
-.treeNode:hover{background:#fff;border-color:#fdcc52}
-.treeNode.current{border:2px solid #fdcc52;box-shadow:0 2px 10px rgba(253,204,82,.55)}
-.treeNode .tnThumb{height:74px;background:#f4f4f4;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.treeEdge{fill:none;stroke:#ddd;stroke-width:1.5}
+.treeEdge.onPath{stroke:#874da2;stroke-width:2.5}
+.treeNode{position:absolute;width:132px;text-align:left;background:none}
+.treeNode .tnThumb{height:86px;background:#f7f7f5;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .treeNode img{width:100%;height:100%;object-fit:contain;display:block}
-.treeNode .tnMeta{padding:5px 8px 7px}
-.treeNode .tnName{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#222}
-.treeNode .tnSub{font-size:11px;color:#888;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-.treeNode .tnBadge{display:inline-block;background:#874da2;color:#fff;font-size:10px;font-weight:700;border-radius:999px;padding:1px 7px;margin:4px 0 0 8px;letter-spacing:.5px}
-.treeNode .tnBadge.here{background:#fdcc52;color:#222}
-.treeNode.privateNode{border-style:dashed;background:#f0f0f0;cursor:default;color:#888}
-.treeNode.privateNode .tnThumb{font-size:26px;color:#bbb;background:#e9e9e9}
-.treeEmpty{padding:22px;text-align:center;color:#777}
-.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#222;color:#fff;padding:12px 22px;border-radius:999px;font-size:14px;font-weight:600;z-index:60;box-shadow:0 6px 24px rgba(0,0,0,.28);max-width:92vw;text-align:center}
-@media (max-width:760px){
-  header{gap:6px;padding:7px 10px}
-  .logo img{width:104px;height:24px}
-  .logoText{font-size:15px}
-  nav a{padding:6px 5px;font-size:12.5px}
-  .credits{padding:4px 8px;font-size:12.5px}
-  body.single #viewer{height:54vh;min-height:300px}
-}
-@media (max-width:380px){
-  .logo img{width:88px;height:21px}
-  nav a{padding:6px 4px;font-size:12px}
-}
+.treeNode.current .tnThumb{box-shadow:inset 0 0 0 3px #fdcc52}
+.treeNode:hover .tnName{text-decoration:underline}
+.treeNode .tnMeta{padding:6px 2px 0}
+.treeNode .tnName{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.treeNode .tnSub{font-size:11.5px;color:#999;margin-top:2px}
+.treeNode .tnBadge{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.05em;color:#874da2;margin-top:5px}
+.treeNode .tnBadge.here{color:#b98a00}
+.treeNode.privateNode{cursor:default;color:#bbb}
+.treeNode.privateNode .tnThumb{font-size:22px;color:#ccc}
+.treeEmpty{padding:8px 0;color:#ccc}
 
-/* Icon / thumbnail first */
-.statIco{display:inline-flex;align-items:center;gap:3px;margin-right:10px;color:#888;font-size:12.5px;vertical-align:middle}
-.statIco svg{width:15px;height:15px;flex:none}
-.card .meta{padding:8px 10px 9px}
-.nameRow{display:flex;align-items:center;gap:7px;min-width:0}
-.avatar{flex:none;width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,#874da2,#c43a30);color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;font-family:'Arial Black',Arial,sans-serif}
-.avatar.big{width:26px;height:26px;font-size:13px;vertical-align:middle}
-.card .thumb{aspect-ratio:4/3}
-.tagChip{display:inline-flex;align-items:center;gap:7px;padding:4px 12px 4px 4px !important}
-.tagChip img{width:34px;height:26px;object-fit:contain;border-radius:3px;background:#f4f4f4}
-.promptChip{display:inline-flex;flex-direction:column;align-items:center;gap:2px;padding:6px 10px 5px !important;border-radius:10px !important}
-.promptChip canvas{width:52px;height:39px}
-.promptChip span{font-size:12px}
-.toolRowIcons button{font-size:17px}
-#toolRow .tool{font-size:18px;padding:8px 12px}
-.dirtyDot{color:#c43a30;font-size:11px}
-.lineage .statIco svg{width:14px;height:14px}
+/* about / footer */
+#about{margin-top:56px;border-top:1px solid #eee}
+#about p{color:#555;line-height:1.8;max-width:640px;margin:0 0 10px}
+#about a{color:#874da2}
+footer{padding:36px 20px;color:#bbb;font-size:12.5px;font-family:'Arial Black',Arial,sans-serif;letter-spacing:.04em}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#1c1c1c;color:#fff;padding:11px 20px;border-radius:8px;font-size:14px;z-index:60;max-width:92vw;text-align:center}
+
+@media (max-width:760px){
+  header{gap:14px;padding:10px 14px}
+  .logoText{font-size:14px}
+  .logoMark{width:22px;height:19px}
+  nav{gap:13px}
+  nav a{font-size:13.5px}
+  .hero{padding:40px 16px 36px}
+  .genbox input[type=text]{flex-basis:100%}
+  main{padding:0 14px}
+  section{padding-top:28px}
+  .viewerWrap{grid-template-columns:minmax(0,1fr);gap:20px}
+  #viewer{height:50vh;min-height:300px}
+  .grid{grid-template-columns:1fr 1fr;gap:24px 12px}
+  .card .name{font-size:13.5px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+}
