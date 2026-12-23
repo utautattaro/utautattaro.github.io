@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<base href="../../">
+<link rel="canonical" href="https://utautattaro.github.io/voxelcanvas/model/legacy-teuiBFeHgmF/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>isle — VOXELCANVAS</title>
+<meta name="description" content="isle created by unknown author. view 7 / like 2 / fork 0. VOXELCANVAS is a place where you can freely create works of art and co-create asynchronously with others.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="VOXELCANVAS">
+<meta property="og:title" content="isle — VOXELCANVAS">
+<meta property="og:description" content="isle created by unknown author. view 7 / like 2 / fork 0. VOXELCANVAS is a place where you can freely create works of art and co-create asynchronously with others.">
+<meta property="og:url" content="https://utautattaro.github.io/voxelcanvas/model/legacy-teuiBFeHgmF/">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Cpath d=%27M50 5 95 28v44L50 95 5 72V28Z%27 fill=%27%23fdcc52%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="single">
+<header>
+  <a class="logo" href="./" aria-label="VOXELCANVAS"><span class="logoText">VOXELCANVAS</span></a>
+  <nav>
+    <a href="#top">home</a>
+    <a href="#gallery">gallery</a>
+    <a href="#generate">create</a>
+    <a href="#about">about</a>
+  </nav>
+  <div class="credits" title="生成クレジット（ブラウザ内に保存）">⚡<span id="creditCount">-</span></div>
+</header>
+
+<section class="hero" id="top">
+  
+  <h1>Asynchronously co-create around the world.</h1>
+  <p class="heroDesc">VOXELCANVAS is a place where you can freely create works of art and co-create asynchronously with others.</p>
+  <p class="heroNote">2017-2024。公開されていたモデルと一緒に、帰ってきました。言葉や画像から作って、フォークして、直せます。</p>
+  <div class="genbox" id="generate">
+    <input id="prompt" type="text" placeholder="作りたいもの（例：赤いねこ）" maxlength="60">
+    <button id="genBtn" class="primary">create</button>
+    <label class="upload">image<input id="imgInput" type="file" accept="image/*" hidden></label>
+  </div>
+  <div class="chips" id="promptChips"></div>
+  <p class="hint">Check it out without login! 生成はブラウザ内。同じ言葉はキャッシュから即表示。</p>
+</section>
+
+<main>
+  <section id="viewerSection" hidden>
+    <div class="viewerHead">
+      <h2 id="viewerTitle">モデル</h2>
+      <button id="closeViewer" class="ghost" aria-label="閉じる">✕</button>
+    </div>
+    <div class="viewerWrap">
+      <div class="canvasBox">
+        <canvas id="viewer"></canvas>
+        <div class="canvasHint" id="canvasHint">ドラッグで回転 ／ ホイール・ピンチで拡大</div>
+      </div>
+      <div class="viewerSide">
+        <p id="viewerMeta" class="metaLine"></p>
+        <div id="lineage" class="lineage"></div>
+        <div class="toolGroup">
+          <div class="toolLabel">✎</div>
+          <div class="btnRow" id="toolRow">
+            <button data-tool="orbit" class="tool active" title="orbit / 回転">⟳</button>
+            <button data-tool="add" class="tool" title="add / 追加">＋</button>
+            <button data-tool="paint" class="tool" title="paint / 塗る">✎</button>
+            <button data-tool="erase" class="tool" title="erase / 消す">⌫</button>
+          </div>
+          <div class="palette" id="palette"></div>
+          <div class="btnRow">
+            <button id="undoBtn" class="ghost" disabled title="undo">↩</button>
+            <button id="redoBtn" class="ghost" disabled title="redo">↪</button>
+            <button id="fitBtn" class="ghost" title="fit / 全体表示">⛶</button>
+          </div>
+        </div>
+        <div class="btnRow actions">
+          <button id="forkBtn" class="primary" title="fork and edit">⑂ fork</button>
+          <button id="shareBtn" class="ghost" title="share link">🔗</button>
+          <button id="saveBtn" class="ghost" title="save">💾</button>
+        </div>
+        <div class="toolGroup">
+          <div class="toolLabel">⬇</div>
+          <div class="btnRow">
+            <select id="stlSize" aria-label="実寸（最長辺）">
+              <option value="30">最長辺 30mm</option>
+              <option value="40" selected>最長辺 40mm</option>
+              <option value="60">最長辺 60mm</option>
+              <option value="80">最長辺 80mm</option>
+              <option value="120">最長辺 120mm</option>
+            </select>
+          </div>
+          <label class="checkRow"><input type="checkbox" id="stlKeyholder"> キーホルダー用の穴あきタブを付ける</label>
+          <label class="checkRow"><input type="checkbox" id="stlBase"> 台座を付ける</label>
+          <p class="hint" id="stlDims"></p>
+          <div class="btnRow">
+            <button id="downloadBtn" class="ghost" title="3Dプリント用">⬇ STL</button>
+            <button id="glbBtn" class="ghost" title="他の3Dツール用">⬇ GLB</button>
+            <button id="objBtn" class="ghost" title="他の3Dツール用">⬇ OBJ</button>
+          </div>
+          <p class="hint">STLは3Dプリント用、GLB / OBJは他の3Dツールで開く用です。</p>
+        </div>
+        <p class="hint">編集ツールではモデルをタップ／クリック。追加は面の隣に、塗るは色変更、消すは削除です。</p>
+      </div>
+    </div>
+    <div id="lineageTreeWrap" hidden>
+      <h3 class="treeTitle">fork tree</h3>
+      <p class="hint treeHint">親から子へ、フォークでつながる系譜です。ノードを押すとそのモデルへ移動します。</p>
+      <div id="lineageTree" class="lineageTree"></div>
+    </div>
+  </section>
+
+  <section id="gallery">
+    <h2 id="galleryTitle">Weekly Ranking</h2>
+    <div class="filters">
+      <input id="search" type="search" placeholder="tag / name / author">
+      <select id="sort" aria-label="並び替え">
+        <option value="rank">Weekly Ranking</option>
+        <option value="new">Recently</option>
+        <option value="view">view</option>
+        <option value="fav">like</option>
+        <option value="fork">fork</option>
+      </select>
+    </div>
+    <div class="chips tagChips" id="tagChips"></div>
+    <p id="countMsg" class="hint"></p>
+    <div id="grid" class="grid"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+    <div id="emptyMsg" class="emptyState" hidden><p>voxel is not found.</p><p class="hint">try another tag, or create one above.</p></div>
+    <button id="moreBtn" class="ghost" hidden>show more...</button>
+  </section>
+
+  <section id="about">
+    <h2>about</h2>
+    <p>VOXELCANVASは2017年から2024年まで個人開発で運営された、Webで動くボクセルモデリングサービスです。海外の小学校でも使われ、5,000人以上のユーザーと9,000点以上のモデルが生まれました。バックエンドサービスの終了に伴い一度閉じましたが、公開されていたモデルとともに復活します。</p>
+    <p>旧モデルの著作権は各作者に帰属します。公開設定だったモデルのみを作者名表示で再公開しています。削除のご依頼には速やかに対応します。削除依頼・お問い合わせ：<a href="mailto:agent@utautattaro.com">agent@utautattaro.com</a></p>
+  </section>
+</main>
+
+<footer><span>VOXELCANVAS</span><span>Term / Privacy / Manage</span><span>旧モデルの著作権は各作者に帰属します</span></footer>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script>window.VC_MODEL_ID="legacy-teuiBFeHgmF";</script>
+<script src="voxel.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
